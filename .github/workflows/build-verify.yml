@@ -1,0 +1,56 @@
+name: USV ROS2 Build & Verify
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base-jammy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            python3-colcon-common-extensions \
+            python3-rosdep \
+            ros-humble-gazebo-ros-pkgs \
+            ros-humble-robot-localization \
+            ros-humble-nav2-bringup \
+            ros-humble-nav2-regulated-pure-pursuit-controller \
+            ros-humble-xacro \
+            ros-humble-robot-state-publisher \
+            ros-humble-joint-state-publisher \
+            ros-humble-tf2-tools
+          rosdep update || true
+
+      - name: Build workspace
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          cd "$GITHUB_WORKSPACE"
+          set -o pipefail
+          colcon build --symlink-install 2>&1 | tee build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          echo "BUILD_EXIT=$BUILD_EXIT" >> $GITHUB_ENV
+          test "$BUILD_EXIT" -eq 0
+
+      - name: Static verification
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          source "$GITHUB_WORKSPACE/install/setup.bash"
+          echo "=== installed packages ==="
+          ros2 pkg list | grep '^usv_' || true
+          echo "=== xacro expansion ==="
+          xacro "$GITHUB_WORKSPACE/src/usv_description/urdf/usv.urdf.xacro" > /tmp/usv.urdf && echo "xacro OK ($(wc -c </tmp/usv.urdf) bytes)"
+          echo "=== launch file syntax ==="
+          for f in $(find "$GITHUB_WORKSPACE/src" -name '*.launch.py'); do
+            python3 -m py_compile "$f" && echo "OK $f"
+          done
