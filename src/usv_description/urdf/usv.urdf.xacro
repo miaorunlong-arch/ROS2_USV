@@ -1,0 +1,338 @@
+<?xml version="1.0"?>
+<!--
+  USV (Unmanned Surface Vehicle) URDF model with Gazebo plugins.
+
+  Coordinate convention (REP-103):
+    x -> forward (bow),  y -> left,  z -> up
+  Frames:
+    base_link  : hull center of mass
+    camera_link: electro-optical payload on a pan gimbal
+    imu_link   : inertial measurement unit
+    gps_link   : GNSS antenna
+    laser_link : 2D lidar used as the obstacle-sensing source for Nav2
+  Topics published by the Gazebo plugins:
+    /cmd_vel  (subscribed, differential thrust)
+    /odom     (wheel/thruster odometry)
+    /camera/image_raw  /camera/camera_info
+    /imu/data
+    /gps/fix
+    /scan
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="usv">
+
+  <!-- ===================== 参数 ===================== -->
+  <xacro:property name="hull_length"    value="2.0"/>
+  <xacro:property name="hull_width"     value="0.9"/>
+  <xacro:property name="hull_height"    value="0.35"/>
+  <xacro:property name="hull_mass"      value="120.0"/>
+
+  <xacro:property name="thruster_sep"   value="0.70"/>   <!-- 左右推进器间距 -->
+  <xacro:property name="thruster_r"     value="0.13"/>   <!-- 推进器“轮”半径 -->
+  <xacro:property name="thruster_len"   value="0.10"/>
+
+  <xacro:property name="gimbal_x"       value="0.70"/>
+  <xacro:property name="gimbal_z"       value="0.34"/>
+  <xacro:property name="gps_z"          value="0.55"/>
+  <xacro:property name="laser_x"        value="0.85"/>
+  <xacro:property name="laser_z"        value="0.30"/>
+
+  <!-- 颜色 -->
+  <material name="hull_blue"><color rgba="0.12 0.32 0.60 1.0"/></material>
+  <material name="deck_gray"><color rgba="0.55 0.57 0.60 1.0"/></material>
+  <material name="sensor_black"><color rgba="0.10 0.10 0.12 1.0"/></material>
+  <material name="metal"><color rgba="0.65 0.67 0.70 1.0"/></material>
+
+  <!-- ===================== 船体 ===================== -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="${hull_length} ${hull_width} ${hull_height}"/></geometry>
+      <material name="hull_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="${hull_length} ${hull_width} ${hull_height}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="${hull_mass}"/>
+      <inertia ixx="6.0" ixy="0.0" ixz="0.0" iyy="8.0" iyz="0.0" izz="12.0"/>
+    </inertial>
+  </link>
+
+  <!-- 甲板（视觉件） -->
+  <link name="deck_link">
+    <visual>
+      <origin xyz="0 0 ${hull_height/2 + 0.01}" rpy="0 0 0"/>
+      <geometry><box size="${hull_length*0.85} ${hull_width*0.9} 0.02"/></geometry>
+      <material name="deck_gray"/>
+    </visual>
+  </link>
+  <joint name="deck_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="deck_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ===================== 推进器（差速驱动） ===================== -->
+  <xacro:macro name="thruster" params="name y_sign">
+    <joint name="${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}_link"/>
+      <origin xyz="-0.75 ${y_sign * thruster_sep/2} -0.05" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.2" friction="0.1"/>
+    </joint>
+    <link name="${name}_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
+        <geometry><cylinder radius="${thruster_r}" length="${thruster_len}"/></geometry>
+        <material name="sensor_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
+        <geometry><cylinder radius="${thruster_r}" length="${thruster_len}"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="2.0"/>
+        <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+  <xacro:thruster name="left_thruster"  y_sign="1"/>
+  <xacro:thruster name="right_thruster" y_sign="-1"/>
+
+  <!-- ===================== 光电云台 + 摄像头 ===================== -->
+  <joint name="gimbal_yaw_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="gimbal_link"/>
+    <origin xyz="${gimbal_x} 0 ${gimbal_z}" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.57" upper="1.57" effort="20.0" velocity="1.0"/>
+    <dynamics damping="0.5"/>
+  </joint>
+  <link name="gimbal_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.06" length="0.08"/></geometry>
+      <material name="metal"/>
+    </visual>
+    <inertial>
+      <mass value="1.5"/>
+      <inertia ixx="0.002" ixy="0" ixz="0" iyy="0.002" iyz="0" izz="0.002"/>
+    </inertial>
+  </link>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="gimbal_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0.06 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.12 0.10 0.10"/></geometry>
+      <material name="sensor_black"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.12 0.10 0.10"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.5"/>
+      <inertia ixx="0.0005" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0005"/>
+    </inertial>
+  </link>
+
+  <!-- ===================== IMU ===================== -->
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="imu_link">
+    <visual>
+      <geometry><box size="0.06 0.06 0.02"/></geometry>
+      <material name="sensor_black"/>
+    </visual>
+    <inertial>
+      <mass value="0.2"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+  </link>
+
+  <!-- ===================== GPS / GNSS ===================== -->
+  <joint name="gps_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gps_link"/>
+    <origin xyz="-0.2 0 ${gps_z}" rpy="0 0 0"/>
+  </joint>
+  <link name="gps_link">
+    <visual>
+      <geometry><cylinder radius="0.05" length="0.02"/></geometry>
+      <material name="metal"/>
+    </visual>
+    <inertial>
+      <mass value="0.1"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+  </link>
+
+  <!-- ===================== 2D 激光雷达 ===================== -->
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+    <origin xyz="${laser_x} 0 ${laser_z}" rpy="0 0 0"/>
+  </joint>
+  <link name="laser_link">
+    <visual>
+      <geometry><cylinder radius="0.05" length="0.07"/></geometry>
+      <material name="sensor_black"/>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.05" length="0.07"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.3"/>
+      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
+    </inertial>
+  </link>
+
+  <!-- ===================== Gazebo 插件 ===================== -->
+
+  <!-- 差速推进：/cmd_vel -> 左右推进器；发布 /odom 与 odom->base_link TF -->
+  <gazebo>
+    <plugin name="usv_diff_drive" filename="libgazebo_ros_diff_drive.so">
+      <ros>
+        <argument>cmd_vel_topic:=/cmd_vel</argument>
+        <argument>odom_topic:=/odom</argument>
+      </ros>
+      <update_rate>50</update_rate>
+      <left_joint>left_thruster_joint</left_joint>
+      <right_joint>right_thruster_joint</right_joint>
+      <wheel_separation>${thruster_sep}</wheel_separation>
+      <wheel_diameter>${2.0 * thruster_r}</wheel_diameter>
+      <max_wheel_torque>80.0</max_wheel_torque>
+      <max_wheel_acceleration>8.0</max_wheel_acceleration>
+      <publish_odom>true</publish_odom>
+      <publish_odom_tf>true</publish_odom_tf>
+      <publish_wheel_tf>false</publish_wheel_tf>
+      <odometry_frame>odom</odometry_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+    </plugin>
+  </gazebo>
+
+  <!-- 光电摄像头 -->
+  <gazebo reference="camera_link">
+    <sensor name="usv_camera" type="camera">
+      <update_rate>30</update_rate>
+      <camera name="usv_rgb_camera">
+        <horizontal_fov>1.3962634</horizontal_fov>  <!-- 80 度 -->
+        <image>
+          <width>640</width>
+          <height>480</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.1</near>
+          <far>100.0</far>
+        </clip>
+      </camera>
+      <!-- ROS2: 用 ros/argument 重映射；最终发布 /camera/image_raw 与 /camera/camera_info -->
+      <plugin name="usv_camera_plugin" filename="libgazebo_ros_camera.so">
+        <ros>
+          <namespace>/camera</namespace>
+          <argument>~/image_raw:=image_raw</argument>
+          <argument>~/camera_info:=camera_info</argument>
+        </ros>
+        <frame_name>camera_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- IMU -->
+  <gazebo reference="imu_link">
+    <sensor name="usv_imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>50</update_rate>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><stddev>0.01</stddev></noise></x>
+          <y><noise type="gaussian"><stddev>0.01</stddev></noise></y>
+          <z><noise type="gaussian"><stddev>0.01</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><stddev>0.05</stddev></noise></x>
+          <y><noise type="gaussian"><stddev>0.05</stddev></noise></y>
+          <z><noise type="gaussian"><stddev>0.05</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+      <!-- ROS2: 内部话题 ~/out 重映射为 /imu/data -->
+      <plugin name="usv_imu_plugin" filename="libgazebo_ros_imu_sensor.so">
+        <ros>
+          <argument>~/out:=imu/data</argument>
+        </ros>
+        <frame_name>imu_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- GPS / NavSat -->
+  <gazebo reference="gps_link">
+    <sensor name="usv_gps" type="navsat">
+      <update_rate>10</update_rate>
+      <!-- ROS2: GPS 内部话题 ~/out 重映射为 /gps/fix -->
+      <plugin name="usv_gps_plugin" filename="libgazebo_ros_gps_sensor.so">
+        <ros>
+          <argument>~/out:=gps/fix</argument>
+        </ros>
+        <frame_name>gps_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- 2D 激光雷达（Nav2 costmap 的障碍感知源） -->
+  <gazebo reference="laser_link">
+    <sensor name="usv_laser" type="ray">
+      <pose>0 0 0 0 0 0</pose>
+      <visualize>true</visualize>
+      <update_rate>20</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>720</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.1416</min_angle>
+            <max_angle>3.1416</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.10</min>
+          <max>30.0</max>
+          <resolution>0.01</resolution>
+        </range>
+      </ray>
+      <!-- ROS2: 内部话题 ~/out 重映射为 /scan -->
+      <plugin name="usv_laser_plugin" filename="libgazebo_ros_laser.so">
+        <ros>
+          <argument>~/out:=scan</argument>
+        </ros>
+        <frame_name>laser_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!--
+    浮力插件（可选进阶）：取消下面注释可获得简易水面浮力效果。
+    注意：浮力参数需按船体质量/排水量调参，否则可能出现振荡或翻转。
+    本教程默认把水面平面当作行驶面（差速模型），先跑通导航链路；
+    进阶水动力学见教程第 8 节。
+  <gazebo>
+    <plugin name="usv_buoyancy" filename="libgazebo_buoyancy.so">
+      <volume>0.12</volume>
+      <liquid_density>1000.0</liquid_density>
+      <center_of_volume>0 0 -0.1</center_of_volume>
+    </plugin>
+  </gazebo>
+  -->
+
+</robot>

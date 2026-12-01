@@ -1,0 +1,143 @@
+<?xml version="1.0" ?>
+<!--
+  USV ocean simulation world (Gazebo Classic 11 / SDF 1.6).
+
+  The water surface is modeled as a flat plane that also acts as the
+  driving surface. This keeps the differential-drive thruster model stable
+  while the full navigation stack is brought up. For realistic hydrodynamics
+  see the advanced section of the tutorial.
+
+  Obstacles are placed to exercise waypoint following and dynamic avoidance:
+    buoy_1 / buoy_2 : static obstacles
+    obstacle_barge  : large static obstacle
+-->
+<sdf version="1.6">
+  <world name="usv_ocean">
+
+    <include><uri>model://sun</uri></include>
+
+    <scene>
+      <ambient>0.55 0.65 0.75 1</ambient>
+      <background>0.70 0.82 0.95 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <gravity>0 0 -9.81</gravity>
+
+    <!-- ==================== 水面 ==================== -->
+    <model name="water_surface">
+      <static>true</static>
+      <pose>0 0 0 0 0 0</pose>
+      <link name="water_link">
+        <visual name="water_visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>400 400</size>
+            </plane>
+          </geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Blue</name>
+            </script>
+          </material>
+        </visual>
+        <collision name="water_collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>400 400</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.6</mu><mu2>0.6</mu2></ode>
+            </friction>
+            <bounce>
+              <restitution_coefficient>0</restitution_coefficient>
+              <threshold>100000</threshold>
+            </bounce>
+          </surface>
+        </collision>
+      </link>
+    </model>
+
+    <!-- ==================== 静态障碍物：浮标 ==================== -->
+    <model name="buoy_1">
+      <static>true</static>
+      <pose>5 1.5 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder radius="0.3" length="1.0"/></geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Orange</name>
+            </script>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder radius="0.3" length="1.0"/></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="buoy_2">
+      <static>true</static>
+      <pose>7 -2.0 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder radius="0.3" length="1.0"/></geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Orange</name>
+            </script>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder radius="0.3" length="1.0"/></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- ==================== 静态障碍物：驳船 ==================== -->
+    <model name="obstacle_barge">
+      <static>true</static>
+      <pose>10 0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box size="3.0 1.5 1.2"/></geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Grey</name>
+            </script>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry><box size="3.0 1.5 1.2"/></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- ==================== 边界标记（视觉参考） ==================== -->
+    <model name="boundary_marker_n">
+      <static>true</static>
+      <pose>20 0 1.0 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box size="0.2 40 2.0"/></geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Yellow</name>
+            </script>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>
