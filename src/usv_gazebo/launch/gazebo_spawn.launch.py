@@ -15,6 +15,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -25,7 +26,9 @@ def generate_launch_description():
     default_world = os.path.join(gazebo_share, 'worlds', 'ocean.world')
     xacro_file = os.path.join(desc_share, 'urdf', 'usv.urdf.xacro')
 
-    robot_description = Command(['xacro ', xacro_file])
+    robot_description = ParameterValue(
+        Command(['xacro ', xacro_file]), value_type=str
+    )
 
     # ---- launch arguments ----
     arg_world = DeclareLaunchArgument(

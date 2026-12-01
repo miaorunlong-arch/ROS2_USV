@@ -63,7 +63,17 @@ jobs:
             done
           } | tee verify.log
 
+          echo "=== launch smoke test (check_model) ==="
+          timeout 8 ros2 launch usv_description check_model.launch.py > /tmp/smoke.log 2>&1 || true
+          cat /tmp/smoke.log >> verify.log
+          if grep -qiE 'Unable to parse|Caught exception in launch|Traceback' /tmp/smoke.log; then
+            echo "::error::launch runtime error detected"
+            exit 1
+          fi
+          echo "LAUNCH_SMOKE_OK" | tee -a verify.log
+
       - name: Publish verification report
+        if: always()
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE"
