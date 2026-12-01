@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -46,11 +49,40 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           source "$GITHUB_WORKSPACE/install/setup.bash"
-          echo "=== installed packages ==="
-          ros2 pkg list | grep '^usv_' || true
-          echo "=== xacro expansion ==="
-          xacro "$GITHUB_WORKSPACE/src/usv_description/urdf/usv.urdf.xacro" > /tmp/usv.urdf && echo "xacro OK ($(wc -c </tmp/usv.urdf) bytes)"
-          echo "=== launch file syntax ==="
-          for f in $(find "$GITHUB_WORKSPACE/src" -name '*.launch.py'); do
-            python3 -m py_compile "$f" && echo "OK $f"
-          done
+          {
+            echo "=== installed packages ==="
+            ros2 pkg list | grep '^usv_' || true
+            echo "=== xacro expansion ==="
+            xacro "$GITHUB_WORKSPACE/src/usv_description/urdf/usv.urdf.xacro" > /tmp/usv.urdf && echo "xacro OK ($(wc -c </tmp/usv.urdf) bytes)"
+            echo "=== launch file syntax ==="
+            for f in $(find "$GITHUB_WORKSPACE/src" -name '*.launch.py'); do
+              python3 -m py_compile "$f" && echo "OK $f"
+            done
+          } | tee verify.log
+
+      - name: Publish verification report
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "# ROS2 USV CI 编译验证报告"
+            echo
+            echo "由 GitHub Actions 在 Ubuntu 22.04 + ROS2 Humble 容器中自动生成"
+            echo "时间: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "Commit: $GITHUB_SHA"
+            echo
+            echo "## colcon build 输出"
+            echo '```'
+            cat build.log
+            echo '```'
+            echo
+            echo "## 静态验证输出"
+            echo '```'
+            cat verify.log
+            echo '```'
+          } > VERIFICATION_REPORT.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERIFICATION_REPORT.md
+          git commit -m "chore: publish CI verification report [skip ci]" || echo "nothing to commit"
+          git push || echo "push skipped"
