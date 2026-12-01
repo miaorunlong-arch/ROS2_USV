@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Publish a moving obstacle as a PointCloud2 for Nav2 costmap dynamic avoidance.
+
+The obstacle sweeps laterally across the USV's planned route, forcing the
+local costmap + controller to replan around it in real time.
+
+Topics:
+  /dynamic_obstacles  (sensor_msgs/PointCloud2, frame: map)
+
+Usage:
+  ros2 run usv_navigation dynamic_obstacle.py
+  ros2 run usv_navigation dynamic_obstacle.py -- --center-x 6.0 --amplitude 3.0 --speed 0.4
+"""
+import argparse
+import math
+import struct
+import sys
+
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Header, PointCloud2, PointField
+
+
+class DynamicObstacle(Node):
+    def __init__(self, center_x, amplitude, speed, radius):
+        super().__init__('dynamic_obstacle')
+        self._publisher = self.create_publisher(PointCloud2, '/dynamic_obstacles', 10)
+        self._center_x = center_x
+        self._amplitude = amplitude
+        self._speed = speed
+        self._radius = radius
+        self._t = 0.0
+        self._timer = self.create_timer(0.1, self._publish_obstacle)
+        self.get_logger().info(
+            f'Dynamic obstacle active: x={center_x}, amplitude={amplitude}, '
+            f'speed={speed}, radius={radius}')
+
+    def _publish_obstacle(self):
+        # 横向往复运动，穿过默认航线
+        y = self._amplitude * math.sin(self._t * self._speed)
+        self._t += 0.1
+
+        # 用一圈点表示障碍物占据区域（便于 costmap 膨胀）
+        points = []
+        for i in range(12):
+            angle = 2.0 * math.pi * i / 12.0
+            points.append((
+                self._center_x + self._radius * math.cos(angle),
+                y + self._radius * math.sin(angle),
+                0.0,
+            ))
+
+        msg = PointCloud2()
+        msg.header = Header()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'map'
+        msg.height = 1
+        msg.width = len(points)
+        msg.fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+        ]
+        msg.is_bigendian = False
+        msg.point_step = 12
+        msg.row_step = 12 * len(points)
+        msg.is_dense = True
+        msg.data = b''.join(struct.pack('<fff', *p) for p in points)
+
+        self._publisher.publish(msg)
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--center-x', type=float, default=6.0)
+    parser.add_argument('--amplitude', type=float, default=3.0)
+    parser.add_argument('--speed', type=float, default=0.4)
+    parser.add_argument('--radius', type=float, default=0.6)
+    return parser.parse_known_args(argv)[0]
+
+
+def main(argv=sys.argv[1:]):
+    rclpy.init(args=argv)
+    args = parse_args(argv)
+    node = DynamicObstacle(args.center_x, args.amplitude, args.speed, args.radius)
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

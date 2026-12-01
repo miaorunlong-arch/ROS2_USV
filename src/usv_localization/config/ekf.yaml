@@ -1,0 +1,104 @@
+# robot_localization configuration for the USV.
+#
+# Architecture:
+#   ekf_local_node  : fuses wheel odometry + IMU yaw rate -> /odometry/local, TF odom->base_link
+#   navsat_transform: converts GPS fix -> /odometry/gps in the odom/map frame
+#   ekf_global_node : fuses local odom + GPS -> /odometry/filtered, TF map->odom
+#
+# State vector order (15 elements):
+#   [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
+
+/**:
+  ros__parameters:
+    use_sim_time: true
+
+# ---------------------------------------------------------------- 局部 EKF
+efk_local_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    two_d_mode: true            # USV 在水平面运动，强制 z/roll/pitch = 0
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+    map_frame: map
+    publish_tf: true            # 发布 odom -> base_link
+    publish_acceleration: false
+    print_diagnostics: false
+
+    # 差速推进里程计（Gazebo /odom）：取 x, y, yaw, vx, vyaw
+    odom0: /odom
+    odom0_config: [true,  true,  false,
+                   false, false, true,
+                   true,  false, false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 20
+    odom0_differential: false
+    odom0_relative: false
+
+    # IMU：Gazebo IMU 无磁力计，绝对 yaw 不可靠，仅取角速度 z (vyaw)
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 20
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: true
+
+    use_control: false
+
+# ---------------------------------------------------------------- 全局 EKF
+efk_global_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.5
+    two_d_mode: true
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: map
+    map_frame: map
+    publish_tf: true            # 发布 map -> odom
+    publish_acceleration: false
+    print_diagnostics: false
+
+    # 局部 EKF 输出（已 remap 为 /odometry/local）
+    odom0: /odometry/local
+    odom0_config: [true,  true,  false,
+                   false, false, true,
+                   true,  false, false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 20
+    odom0_differential: false
+    odom0_relative: false
+
+    # GPS 转换后的里程计：只取平面位置 x, y，避免 GPS 高度/姿态噪声
+    odom1: /odometry/gps
+    odom1_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 10
+    odom1_differential: false
+    odom1_relative: false
+
+    use_control: false
+
+# ------------------------------------------------------------ GPS -> 笛卡尔
+navsat_transform_node:
+  ros__parameters:
+    frequency: 10.0
+    delay: 3.0
+    magnetic_declination_radians: 0.0   # 仿真中磁偏角为 0；真实部署需查询当地值
+    yaw_offset: 0.0
+    zero_altitude: true
+    broadcast_utm_transform: false
+    publish_filtered_gps: true
+    use_odometry_yaw: true              # 使用里程计 yaw，避免无磁力计 IMU 的漂移
+    wait_for_datum: false
+    datum: [0.0, 0.0, 0.0]              # 仿真原点；真实部署改为当地经纬度
