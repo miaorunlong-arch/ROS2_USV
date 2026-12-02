@@ -5,7 +5,7 @@ The obstacle sweeps laterally across the USV's planned route, forcing the
 local costmap + controller to replan around it in real time.
 
 Topics:
-  /dynamic_obstacles  (sensor_msgs/PointCloud2, frame: map)
+  /dynamic_obstacles  (sensor_msgs/PointCloud2, frame: odom)
 
 Usage:
   ros2 run usv_navigation dynamic_obstacle.py
@@ -18,7 +18,8 @@ import sys
 
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import Header, PointCloud2, PointField
+from sensor_msgs.msg import PointCloud2, PointField
+from std_msgs.msg import Header
 
 
 class DynamicObstacle(Node):
@@ -53,7 +54,8 @@ class DynamicObstacle(Node):
         msg = PointCloud2()
         msg.header = Header()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = 'map'
+        # 与 costmap/nav2 的 global_frame 保持一致，避免额外依赖 map->odom TF。
+        msg.header.frame_id = 'odom'
         msg.height = 1
         msg.width = len(points)
         msg.fields = [
