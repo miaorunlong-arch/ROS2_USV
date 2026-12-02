@@ -7,8 +7,10 @@
   while the full navigation stack is brought up. For realistic hydrodynamics
   see the advanced section of the tutorial.
 
-  Obstacles are placed to exercise waypoint following and dynamic avoidance:
-    buoy_1 / buoy_2 : static obstacles
+  Obstacles are placed NEAR the demo route but outside the inflated forbidden
+  zone, so both the classic 5-waypoint mission and the outer rectangle are
+  reachable. Dynamic obstacles still exercise live avoidance.
+    buoy_1 / buoy_2 : small static obstacles
     obstacle_barge  : large static obstacle
 -->
 <sdf version="1.6">
@@ -22,7 +24,36 @@
       <shadows>true</shadows>
     </scene>
 
-    <gravity>0 0 -9.81</gravity>
+    <!-- 重力设为 0：USV 采用运动学驱动，位姿由 /gazebo/set_entity_state
+         完全接管，不需要物理引擎的重力/浮力。若保留 -9.81，船会在两次
+         位姿更新之间被重力压向水面，绕 X 轴产生俯仰振荡（视觉上"点头"）。 -->
+    <gravity>0 0 0</gravity>
+
+    <!-- ==================== Gazebo ROS 状态服务 ====================
+         提供 /gazebo/set_entity_state 与 /gazebo/get_entity_state。
+         ROS2 里旧的 set_model_state 已改名为 set_entity_state，
+         运动学驱动节点靠此服务移动 USV 模型。若缺少此插件，驱动节点
+         只能发布 /odom 而无法移动 Gazebo 里的模型。 -->
+    <!-- 服务用相对名创建，最终名称由 ros namespace 决定：
+         显式 /gazebo -> /gazebo/set_entity_state（驱动节点优先连这个）。 -->
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros>
+        <namespace>/gazebo</namespace>
+      </ros>
+    </plugin>
+
+    <!-- ==================== 球面坐标（GPS/navsat 必需） ====================
+         Gazebo 的 navsat 传感器依赖世界原点的球面坐标，把局部 ENU 坐标
+         换算成经纬度。缺少此配置会导致 "Unable to create sensor of
+         type[navsat]" 或 GPS 无数据。参考点取连云港近海。 -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>34.75</latitude_deg>
+      <longitude_deg>119.45</longitude_deg>
+      <elevation>0</elevation>
+      <heading_deg>0</heading_deg>
+    </spherical_coordinates>
 
     <!-- ==================== 水面 ==================== -->
     <model name="water_surface">
@@ -66,7 +97,7 @@
     <!-- ==================== 静态障碍物：浮标 ==================== -->
     <model name="buoy_1">
       <static>true</static>
-      <pose>5 1.5 0.5 0 0 0</pose>
+      <pose>4.0 4.0 0.5 0 0 0</pose>
       <link name="link">
         <visual name="visual">
           <geometry><cylinder radius="0.3" length="1.0"/></geometry>
@@ -85,7 +116,7 @@
 
     <model name="buoy_2">
       <static>true</static>
-      <pose>7 -2.0 0.5 0 0 0</pose>
+      <pose>8.0 -4.0 0.5 0 0 0</pose>
       <link name="link">
         <visual name="visual">
           <geometry><cylinder radius="0.3" length="1.0"/></geometry>
@@ -105,7 +136,7 @@
     <!-- ==================== 静态障碍物：驳船 ==================== -->
     <model name="obstacle_barge">
       <static>true</static>
-      <pose>10 0 0.6 0 0 0</pose>
+      <pose>13.0 0 0.6 0 0 0</pose>
       <link name="link">
         <visual name="visual">
           <geometry><box size="3.0 1.5 1.2"/></geometry>

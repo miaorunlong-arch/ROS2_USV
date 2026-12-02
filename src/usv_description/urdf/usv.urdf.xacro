@@ -24,7 +24,7 @@
   <xacro:property name="hull_length"    value="2.0"/>
   <xacro:property name="hull_width"     value="0.9"/>
   <xacro:property name="hull_height"    value="0.35"/>
-  <xacro:property name="hull_mass"      value="120.0"/>
+  <xacro:property name="hull_mass"      value="60.0"/>
 
   <xacro:property name="thruster_sep"   value="0.70"/>   <!-- 左右推进器间距 -->
   <xacro:property name="thruster_r"     value="0.13"/>   <!-- 推进器“轮”半径 -->
@@ -49,16 +49,28 @@
       <geometry><box size="${hull_length} ${hull_width} ${hull_height}"/></geometry>
       <material name="hull_blue"/>
     </visual>
-    <collision>
+    <collision name="hull_collision">
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><box size="${hull_length} ${hull_width} ${hull_height}"/></geometry>
     </collision>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="${hull_mass}"/>
-      <inertia ixx="6.0" ixy="0.0" ixz="0.0" iyy="8.0" iyz="0.0" izz="12.0"/>
+      <inertia ixx="3.0" ixy="0.0" ixz="0.0" iyy="4.0" iyz="0.0" izz="4.0"/>
     </inertial>
   </link>
+
+  <!-- 船底与水面的摩擦设得很低，避免船体“粘”在水面上阻碍转向；
+       推进器另设高摩擦，保证差速推进有抓地力。 -->
+  <gazebo reference="base_link">
+    <collision name="hull_collision">
+      <surface>
+        <friction>
+          <ode><mu>0.01</mu><mu2>0.01</mu2></ode>
+        </friction>
+      </surface>
+    </collision>
+  </gazebo>
 
   <!-- 甲板（视觉件） -->
   <link name="deck_link">
@@ -79,25 +91,42 @@
     <joint name="${name}_joint" type="continuous">
       <parent link="base_link"/>
       <child link="${name}_link"/>
-      <origin xyz="-0.75 ${y_sign * thruster_sep/2} -0.05" rpy="0 0 0"/>
+      <!-- 推进器必须明显低于船体碰撞盒底部(本地 z=-0.175)，否则大面积船底会
+           先把船托在水面上，两个小推进器悬空打滑、关节转不起来，表现为
+           cmd_vel 给了 0.5 但 /odom 角速度只有 0.05。这里让推进器底部到
+           本地 z=-0.28，比船底低约 0.1m，由推进器先接触水面并承担载荷。
+           x 从船尾移到船体中后部(-0.30)，避免仅船尾两点支撑导致船头扎水。 -->
+      <origin xyz="-0.30 ${y_sign * thruster_sep/2} -0.15" rpy="0 0 0"/>
       <axis xyz="0 1 0"/>
-      <dynamics damping="0.2" friction="0.1"/>
+      <dynamics damping="0.0" friction="0.0"/>
     </joint>
     <link name="${name}_link">
       <visual>
-        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
+        <origin xyz="0 0 0" rpy="1.5708 0 0"/>
         <geometry><cylinder radius="${thruster_r}" length="${thruster_len}"/></geometry>
         <material name="sensor_black"/>
       </visual>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
-        <geometry><cylinder radius="${thruster_r}" length="${thruster_len}"/></geometry>
+      <!-- 碰撞体用球体而非横放圆柱：圆柱与水面是线接触，ODE 求解不稳定、
+           载荷越大滚动阻力越大，会卡住推进器（cmd 0.5 但 odom 只有 0.02~0.05）。
+           球体是点接触，差速车模型的标准做法；滚动半径同为 thruster_r，里程计仍准确。 -->
+      <collision name="${name}_collision">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="${thruster_r}"/></geometry>
       </collision>
       <inertial>
         <mass value="2.0"/>
         <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/>
       </inertial>
     </link>
+    <gazebo reference="${name}_link">
+      <collision name="${name}_collision">
+        <surface>
+          <friction>
+            <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+          </friction>
+        </surface>
+      </collision>
+    </gazebo>
   </xacro:macro>
   <xacro:thruster name="left_thruster"  y_sign="1"/>
   <xacro:thruster name="right_thruster" y_sign="-1"/>
@@ -197,9 +226,29 @@
     </inertial>
   </link>
 
+  <!-- 注意：模型保持非 static。运动学驱动靠 gazebo/set_entity_state 移动模型；
+       static 模型在部分 Gazebo 版本里无法被 set_entity_state 移动，会导致船不动。
+       "点头"（俯仰振荡）改由 ocean.world 中 gravity=0 消除——无重力则船不会
+       被压向水面产生碰撞力矩，位姿完全由驱动节点接管。 -->
+
   <!-- ===================== Gazebo 插件 ===================== -->
 
-  <!-- 差速推进：/cmd_vel -> 左右推进器；发布 /odom 与 odom->base_link TF -->
+  <!-- 运动学驱动模式（当前启用）
+       差速推进插件靠推进器与水面摩擦产生推力。在这套宽平船底模型上，
+       两个半径 0.13 的推进器始终打滑：cmd_vel 给 0.5 时 /odom 只有 0.003~0.05，
+       无论怎么调摩擦/质量/扭矩/碰撞形状都无法可靠转动。因此停用差速插件，
+       改用 usv_gazebo/scripts/usv_kinematic_driver.py：直接把 /cmd_vel 积分成
+       位姿，通过 gazebo/set_model_state 移动模型并发布 /odom。
+       模型设为 static，避免重力/物理与运动学位姿打架；相机/IMU/GPS/激光
+       都是模型的子 link，会随位姿自动跟随。
+       TF 仍由 robot_localization 的 ekf_local 独占发布 odom->base_link。 -->
+  <!-- 显式 false：避免 fixed joint reduction 时的 inconsistent <static> 警告。
+       模型位姿完全由运动学驱动通过 set_entity_state 接管；重力由 world 设为 0。 -->
+  <gazebo>
+    <static>false</static>
+  </gazebo>
+
+  <!-- 原差速插件配置（已停用，保留供对照/将来换真实水动力学时使用）：
   <gazebo>
     <plugin name="usv_diff_drive" filename="libgazebo_ros_diff_drive.so">
       <ros>
@@ -211,15 +260,15 @@
       <right_joint>right_thruster_joint</right_joint>
       <wheel_separation>${thruster_sep}</wheel_separation>
       <wheel_diameter>${2.0 * thruster_r}</wheel_diameter>
-      <max_wheel_torque>80.0</max_wheel_torque>
-      <max_wheel_acceleration>8.0</max_wheel_acceleration>
+      <max_wheel_acceleration>20.0</max_wheel_acceleration>
       <publish_odom>true</publish_odom>
-      <publish_odom_tf>true</publish_odom_tf>
+      <publish_odom_tf>false</publish_odom_tf>
       <publish_wheel_tf>false</publish_wheel_tf>
       <odometry_frame>odom</odometry_frame>
       <robot_base_frame>base_link</robot_base_frame>
     </plugin>
   </gazebo>
+  -->
 
   <!-- 光电摄像头 -->
   <gazebo reference="camera_link">
@@ -276,18 +325,27 @@
     </sensor>
   </gazebo>
 
-  <!-- GPS / NavSat -->
-  <gazebo reference="gps_link">
-    <sensor name="usv_gps" type="navsat">
-      <update_rate>10</update_rate>
-      <!-- ROS2: GPS 内部话题 ~/out 重映射为 /gps/fix -->
-      <plugin name="usv_gps_plugin" filename="libgazebo_ros_gps_sensor.so">
-        <ros>
-          <argument>~/out:=gps/fix</argument>
-        </ros>
-        <frame_name>gps_link</frame_name>
-      </plugin>
-    </sensor>
+  <!-- GPS / GNSS
+       采用 hector_gazebo_plugins 的 ModelPlugin（libhector_gazebo_ros_gps.so）。
+       它直接读取模型世界位姿换算经纬度、发布 NavSatFix，不依赖 Gazebo Classic
+       不支持的 navsat sensor 类型（那会报 "Conversion of sensor type[navsat]
+       not supported"）。需先从源码编译该插件 humble-devel 分支，见环境搭建教程。 -->
+  <gazebo>
+    <plugin name="usv_gps_plugin" filename="libhector_gazebo_ros_gps.so">
+      <ros>
+        <namespace>/</namespace>
+      </ros>
+      <bodyName>base_link</bodyName>
+      <topicName>gps/fix</topicName>
+      <velocityTopicName>gps/fix_velocity</velocityTopicName>
+      <frameId>gps_link</frameId>
+      <updateRate>10.0</updateRate>
+      <!-- 复用 world 里 <spherical_coordinates> 定义的参考点（连云港近海） -->
+      <useWorldSphericalCoordinates>true</useWorldSphericalCoordinates>
+      <referenceLatitude>34.75</referenceLatitude>
+      <referenceLongitude>119.45</referenceLongitude>
+      <gaussianNoise>0.0</gaussianNoise>
+    </plugin>
   </gazebo>
 
   <!-- 2D 激光雷达（Nav2 costmap 的障碍感知源） -->
@@ -295,6 +353,7 @@
     <sensor name="usv_laser" type="ray">
       <pose>0 0 0 0 0 0</pose>
       <visualize>true</visualize>
+      <always_on>true</always_on>
       <update_rate>20</update_rate>
       <ray>
         <scan>
@@ -312,10 +371,11 @@
         </range>
       </ray>
       <!-- ROS2: 内部话题 ~/out 重映射为 /scan -->
-      <plugin name="usv_laser_plugin" filename="libgazebo_ros_laser.so">
+      <plugin name="usv_laser_plugin" filename="libgazebo_ros_ray_sensor.so">
         <ros>
-          <argument>~/out:=scan</argument>
+          <remapping>~/out:=scan</remapping>
         </ros>
+        <output_type>sensor_msgs/LaserScan</output_type>
         <frame_name>laser_link</frame_name>
       </plugin>
     </sensor>
