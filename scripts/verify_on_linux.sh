@@ -10,7 +10,8 @@
 #   - 终端实时输出每一项 PASS / FAIL
 #   - verify_report.txt 验证报告（保存在工作空间根目录）
 
-set -u
+# 不使用 -u：ROS2 setup.bash 可能引用未设置的 COLCON_TRACE 等可选变量。
+set -o pipefail
 WORKSPACE="${USV_WS:-$HOME/usv_ws}"
 REPORT="$(cd "$(dirname "$0")/.." && pwd)/verify_report.txt"
 BUILD_ONLY=false
