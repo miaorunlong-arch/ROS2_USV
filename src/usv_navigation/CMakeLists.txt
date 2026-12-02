@@ -4,6 +4,7 @@ project(usv_navigation)
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY
+  behavior_trees
   config
   launch
   DESTINATION share/${PROJECT_NAME}
@@ -11,6 +12,7 @@ install(DIRECTORY
 
 install(PROGRAMS
   scripts/send_waypoints.py
+  scripts/send_path.py
   scripts/dynamic_obstacle.py
   DESTINATION lib/${PROJECT_NAME}
 )
