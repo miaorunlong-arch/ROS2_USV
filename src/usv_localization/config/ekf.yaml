@@ -13,7 +13,7 @@
     use_sim_time: true
 
 # ---------------------------------------------------------------- 局部 EKF
-efk_local_node:
+ekf_local_node:
   ros__parameters:
     frequency: 50.0
     sensor_timeout: 0.1
@@ -37,12 +37,15 @@ efk_local_node:
     odom0_differential: false
     odom0_relative: false
 
-    # IMU：Gazebo IMU 无磁力计，绝对 yaw 不可靠，仅取角速度 z (vyaw)
+    # IMU：运动学驱动下模型为 static，Gazebo IMU 读不到真实角速度（恒为 0）。
+    # 若仍把 vyaw=true 融合进来，会用 0 把 /odom 的真实角速度拉低。
+    # 因此这里不融合 IMU 的任何量，yaw/角速度完全交给 /odom（odom0）。
+    # 传感器话题仍保留发布，便于教程演示；需要真实 IMU 时可恢复下面的 vyaw=true。
     imu0: /imu/data
     imu0_config: [false, false, false,
                   false, false, false,
                   false, false, false,
-                  false, false, true,
+                  false, false, false,
                   false, false, false]
     imu0_queue_size: 20
     imu0_differential: false
@@ -52,7 +55,7 @@ efk_local_node:
     use_control: false
 
 # ---------------------------------------------------------------- 全局 EKF
-efk_global_node:
+ekf_global_node:
   ros__parameters:
     frequency: 50.0
     sensor_timeout: 0.5
