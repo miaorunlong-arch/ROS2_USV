@@ -153,6 +153,27 @@
       </link>
     </model>
 
+    <!-- ==================== 动态障碍物（可视化，由 dynamic_obstacle.py 驱动） ====================
+         红色球体，位置由 /gazebo/set_entity_state 每 0.1s 更新，与发布的
+         /dynamic_obstacles 点云同源。设 static=false + 世界 gravity=0，
+         且不挂 collision（避障只用点云话题，不依赖 Gazebo 物理碰撞），
+         这样位姿完全由 set_entity_state 接管、无物理干扰。 -->
+    <model name="dynamic_obstacle_vis">
+      <static>false</static>
+      <pose>6.0 0.0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><sphere radius="0.6"/></geometry>
+          <material>
+            <script>
+              <uri>file://media/materials/scripts/gazebo.material</uri>
+              <name>Gazebo/Red</name>
+            </script>
+          </material>
+        </visual>
+      </link>
+    </model>
+
     <!-- ==================== 边界标记（视觉参考） ==================== -->
     <model name="boundary_marker_n">
       <static>true</static>

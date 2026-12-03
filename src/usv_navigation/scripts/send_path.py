@@ -109,14 +109,60 @@ class ThroughPosesClient(Node):
 
         # Nav2 的 costmap 依赖 odom->base_link TF。EKF 刚启动时该 TF 可能还没发布，
         # 直接发 goal 会看到 "frame does not exist" 刷屏；先等它就绪。
+        # 不用独立 spin 线程：shutdown 后该线程仍 spin 会抛
+        # "failed to initialize wait set: rcl_shutdown() was called"，且与主线程
+        # 的 spin_once 竞争。用 spin_thread=False，靠 _wait_for_tf/_wait_for_start
+        # 和主循环 spin 驱动即可。
         self._tf_buffer = Buffer()
-        self._tf_listener = TransformListener(self._tf_buffer, self, spin_thread=True)
+        self._tf_listener = TransformListener(self._tf_buffer, self, spin_thread=False)
+
+        # 保存 goal handle，退出时主动 cancel。否则 Ctrl+C 掐断客户端后，
+        # bt_navigator 里的 goal 仍挂 executing，下一个 goal 抢占后卡在旧 BT
+        # 状态，导致 /cmd_vel 长期无数据、船不动。
+        self._through_handle = None
+        self._pose_handle = None
 
         self._watchdog = self.create_timer(10.0, self._on_watchdog)
 
         self.get_logger().info(
             f'Behaviour trees: through={_bt(THROUGH_BT) or "Nav2 default"}, '
             f'pose={_bt(POSE_BT) or "Nav2 default"}')
+
+    def cancel_active_goal(self, timeout=3.0):
+        """显式取消仍在执行的 goal，并等待 server 确认。
+
+        只发 cancel 请求就立刻 shutdown，请求可能来不及送达，goal 仍挂在
+        bt_navigator 的 executing 状态，下一次发 goal 就会卡住不动。
+        """
+        pending = []
+        for client, handle, label in (
+                (self._through_client, self._through_handle, 'through_poses'),
+                (self._pose_client, self._pose_handle, 'to_pose')):
+            if handle is None:
+                continue
+            try:
+                future = handle.cancel_goal_async()
+                pending.append((future, label))
+                self.get_logger().info(f'Cancel requested: {label} goal')
+            except Exception:
+                pass
+        self._running = False
+        if not pending:
+            return
+        # spin 足够久，确保 cancel 请求送达并收到确认
+        end = time.monotonic() + timeout
+        while rclpy.ok() and time.monotonic() < end:
+            if all(f.done() for f, _ in pending):
+                break
+            rclpy.spin_once(self, timeout_sec=0.1)
+        for future, label in pending:
+            if future.done():
+                try:
+                    resp = future.result()
+                    if getattr(resp, 'accepted', False):
+                        self.get_logger().info(f'Cancel accepted: {label} goal')
+                except Exception:
+                    pass
 
     def _on_odom(self, msg):
         if self._start_xy is None:
@@ -276,10 +322,18 @@ class ThroughPosesClient(Node):
             f'distance to goal: {distance:.2f} m')
 
     def _on_watchdog(self):
-        if not self._running or self._latest is None:
+        if not self._running:
+            return
+        lx, az = self._cmd
+        # 发了 goal 却从未收到 feedback：Nav2 侧卡住（残留 goal / BT 不 tick），
+        # 此时 _latest 为 None，旧版会直接 return，导致什么诊断都看不到。
+        if self._latest is None:
+            self.get_logger().warn(
+                'WATCH: no feedback yet; cmd=(lin %.2f, ang %.2f). '
+                'If /cmd_vel stays empty, bt_navigator is stuck (stale goal) '
+                '-> restart the sim.' % (lx, az))
             return
         remaining, distance, x, y = self._latest
-        lx, az = self._cmd
         # 一行内给出全部判据：剩余航点、剩余路程、实际位置、控制器输出。
         # cmd 有值但 boat 不动 -> 执行层/Gazebo 实体问题；cmd 全 0 -> Nav2 侧问题。
         tag = ''
@@ -300,6 +354,7 @@ class ThroughPosesClient(Node):
             self._running = False
             rclpy.shutdown()
             return
+        self._through_handle = handle
         handle.get_result_async().add_done_callback(self._on_through_result)
 
     def _on_through_result(self, future):
@@ -343,6 +398,7 @@ class ThroughPosesClient(Node):
             self._running = False
             rclpy.shutdown()
             return
+        self._pose_handle = handle
         handle.get_result_async().add_done_callback(self._on_pose_result)
 
     def _on_pose_result(self, future):
@@ -410,7 +466,10 @@ def main(argv=sys.argv[1:]):
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        pass
+        # 用户中断时显式 cancel goal，防止 bt_navigator 残留 executing 状态
+        # 卡住后续任务（表现为 /cmd_vel 长期无数据、船不动）。
+        # cancel_active_goal() 内部会 spin 等待 server 确认送达。
+        node.cancel_active_goal()
     finally:
         node.destroy_node()
         if rclpy.ok():

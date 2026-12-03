@@ -201,9 +201,15 @@ local_costmap:
         dynamic_obstacles:
           topic: /dynamic_obstacles
           max_obstacle_height: 2.0
-          clearing: false
+          # 必须为 true：障碍物横向扫动后旧位置要从 costmap 清除，
+          # 否则会留下一堵永久的墙把航线封死，船永远绕不过去。
+          clearing: true
           marking: true
           data_type: PointCloud2
+          raytrace_max_range: 25.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 25.0
+          obstacle_min_range: 0.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 2.5
@@ -244,9 +250,15 @@ global_costmap:
         dynamic_obstacles:
           topic: /dynamic_obstacles
           max_obstacle_height: 2.0
-          clearing: false
+          # 必须为 true：障碍物横向扫动后旧位置要从 costmap 清除，
+          # 否则会留下一堵永久的墙把航线封死，船永远绕不过去。
+          clearing: true
           marking: true
           data_type: PointCloud2
+          raytrace_max_range: 25.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 25.0
+          obstacle_min_range: 0.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 2.5

@@ -96,17 +96,20 @@ def generate_launch_description():
     )
 
     # ---- spawn entity ----
+    # 用带重试的节点代替一次性 spawn_entity.py：Gazebo world 未加载完时
+    # 原版会调用失败并直接退出（表现为重启后偶发看不到模型）。新节点会
+    # 等待服务和 robot_description、重试直到实体确认出现，且重复调用幂等。
     spawn_usv = Node(
-        package='gazebo_ros',
-        executable='spawn_entity.py',
+        package='usv_gazebo',
+        executable='spawn_usv_retry.py',
         name='spawn_usv',
-        arguments=[
-            '-topic', 'robot_description',
-            '-entity', 'usv',
-            '-x', LaunchConfiguration('x'),
-            '-y', LaunchConfiguration('y'),
-            '-z', LaunchConfiguration('z'),
-        ],
+        parameters=[{
+            'entity_name': 'usv',
+            'x': LaunchConfiguration('x'),
+            'y': LaunchConfiguration('y'),
+            'z': LaunchConfiguration('z'),
+            'timeout': 90.0,
+        }],
         output='screen',
     )
 
