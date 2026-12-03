@@ -2,10 +2,13 @@
 """Publish a moving obstacle as a PointCloud2 for Nav2 costmap dynamic avoidance.
 
 The obstacle sweeps laterally across the USV's planned route, forcing the
-local costmap + controller to replan around it in real time.
+local costmap + controller to replan around it in real time. It also moves a
+visible red sphere in Gazebo (dynamic_obstacle_vis) via set_entity_state, so
+what you see in Gazebo matches what the costmap avoids.
 
-Topics:
+Topics / services:
   /dynamic_obstacles  (sensor_msgs/PointCloud2, frame: odom)
+  /gazebo/set_entity_state (or /set_entity_state) -> moves dynamic_obstacle_vis
 
 Usage:
   ros2 run usv_navigation dynamic_obstacle.py
@@ -17,12 +20,16 @@ import struct
 import sys
 
 import rclpy
+from gazebo_msgs.msg import EntityState
+from gazebo_msgs.srv import SetEntityState
 from rclpy.node import Node
 from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Header
 
 
 class DynamicObstacle(Node):
+    VIS_MODEL = 'dynamic_obstacle_vis'
+
     def __init__(self, center_x, amplitude, speed, radius):
         super().__init__('dynamic_obstacle')
         self._publisher = self.create_publisher(PointCloud2, '/dynamic_obstacles', 10)
@@ -31,15 +38,45 @@ class DynamicObstacle(Node):
         self._speed = speed
         self._radius = radius
         self._t = 0.0
+
+        # 候选服务名：不同 gazebo_ros 版本命名空间不一致，哪个 ready 用哪个。
+        self._state_clients = [
+            self.create_client(SetEntityState, '/gazebo/set_entity_state'),
+            self.create_client(SetEntityState, '/set_entity_state'),
+        ]
+        self._vis_warned = False
         self._timer = self.create_timer(0.1, self._publish_obstacle)
         self.get_logger().info(
             f'Dynamic obstacle active: x={center_x}, amplitude={amplitude}, '
             f'speed={speed}, radius={radius}')
 
+    def _move_vis(self, y):
+        """Move the red Gazebo sphere to (center_x, y, z=radius)."""
+        client = next((c for c in self._state_clients if c.service_is_ready()), None)
+        if client is None:
+            if not self._vis_warned:
+                self.get_logger().warn(
+                    'set_entity_state not ready; obstacle sphere will not move '
+                    'in Gazebo (costmap avoidance still works).')
+                self._vis_warned = True
+            return
+        req = SetEntityState.Request()
+        req.state = EntityState()
+        req.state.name = self.VIS_MODEL
+        # z = radius 让球体贴着水面（球心离水面一个半径）。
+        req.state.pose.position.z = float(self._radius)
+        req.state.pose.position.x = float(self._center_x)
+        req.state.pose.position.y = float(y)
+        req.state.reference_frame = 'world'
+        client.call_async(req)
+
     def _publish_obstacle(self):
         # 横向往复运动，穿过默认航线
         y = self._amplitude * math.sin(self._t * self._speed)
         self._t += 0.1
+
+        # 让 Gazebo 里的可见障碍球跟随点云位置
+        self._move_vis(y)
 
         # 用一圈点表示障碍物占据区域（便于 costmap 膨胀）
         points = []
