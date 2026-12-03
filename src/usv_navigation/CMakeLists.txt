@@ -14,6 +14,7 @@ install(PROGRAMS
   scripts/send_waypoints.py
   scripts/send_path.py
   scripts/dynamic_obstacle.py
+  scripts/rviz_goal_bridge.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

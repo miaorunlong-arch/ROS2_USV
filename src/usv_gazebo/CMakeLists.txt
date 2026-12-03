@@ -12,6 +12,7 @@ install(DIRECTORY
 
 install(PROGRAMS
   scripts/usv_kinematic_driver.py
+  scripts/spawn_usv_retry.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
