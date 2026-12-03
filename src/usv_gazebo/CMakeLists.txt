@@ -13,6 +13,7 @@ install(DIRECTORY
 install(PROGRAMS
   scripts/usv_kinematic_driver.py
   scripts/spawn_usv_retry.py
+  scripts/wamv_thrust_controller.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
