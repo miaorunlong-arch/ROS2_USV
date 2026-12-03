@@ -13,9 +13,13 @@ echo "==> [1/4] 同步改动文件"
 cp "$BASE/src/usv_description/urdf/usv.urdf.xacro" "$SRC/usv_description/urdf/"
 cp "$BASE/src/usv_gazebo/worlds/ocean.world" "$SRC/usv_gazebo/worlds/"
 cp "$BASE/src/usv_gazebo/launch/gazebo_spawn.launch.py" "$SRC/usv_gazebo/launch/"
+# RViz 配置：Fixed Frame=odom、2D Goal 工具、costmap/plan 显示
+mkdir -p "$SRC/usv_description/rviz"
+cp "$BASE/src/usv_description/rviz/usv_view.rviz" "$SRC/usv_description/rviz/"
 # 运动学驱动：新增脚本 + 构建/依赖声明 + 定位配置
 mkdir -p "$SRC/usv_gazebo/scripts"
 cp "$BASE/src/usv_gazebo/scripts/usv_kinematic_driver.py" "$SRC/usv_gazebo/scripts/"
+cp "$BASE/src/usv_gazebo/scripts/spawn_usv_retry.py" "$SRC/usv_gazebo/scripts/"
 cp "$BASE/src/usv_gazebo/CMakeLists.txt" "$SRC/usv_gazebo/"
 cp "$BASE/src/usv_gazebo/package.xml" "$SRC/usv_gazebo/"
 cp "$BASE/src/usv_localization/config/ekf.yaml" "$SRC/usv_localization/config/"
@@ -23,7 +27,9 @@ cp "$BASE/src/usv_navigation/config/nav2_params.yaml" "$SRC/usv_navigation/confi
 cp "$BASE/src/usv_navigation/scripts/send_waypoints.py" "$SRC/usv_navigation/scripts/"
 cp "$BASE/src/usv_navigation/scripts/send_path.py" "$SRC/usv_navigation/scripts/"
 cp "$BASE/src/usv_navigation/scripts/dynamic_obstacle.py" "$SRC/usv_navigation/scripts/"
+cp "$BASE/src/usv_navigation/scripts/rviz_goal_bridge.py" "$SRC/usv_navigation/scripts/"
 cp "$BASE/src/usv_navigation/CMakeLists.txt" "$SRC/usv_navigation/"
+cp "$BASE/src/usv_navigation/package.xml" "$SRC/usv_navigation/"
 # 自定义行为树：关闭 Spin 恢复动作，并把 RemovePassedGoals 半径对齐到达容差
 mkdir -p "$SRC/usv_navigation/behavior_trees"
 cp "$BASE/src/usv_navigation/behavior_trees/usv_through_poses.xml" "$SRC/usv_navigation/behavior_trees/"
@@ -31,14 +37,18 @@ cp "$BASE/src/usv_navigation/behavior_trees/usv_to_pose.xml" "$SRC/usv_navigatio
 cp "$BASE/scripts/validate_mission.sh" "$HOME/validate_mission.sh"
 cp "$BASE/scripts/diagnose_tf.sh" "$HOME/diagnose_tf.sh"
 cp "$BASE/scripts/respawn_usv.sh" "$HOME/respawn_usv.sh"
+cp "$BASE/scripts/diagnose_move.sh" "$HOME/diagnose_move.sh"
 chmod +x "$SRC/usv_navigation/scripts/send_waypoints.py" \
          "$SRC/usv_navigation/scripts/send_path.py" \
          "$SRC/usv_navigation/scripts/dynamic_obstacle.py" \
+         "$SRC/usv_navigation/scripts/rviz_goal_bridge.py" \
          "$SRC/usv_gazebo/scripts/usv_kinematic_driver.py" \
+         "$SRC/usv_gazebo/scripts/spawn_usv_retry.py" \
          "$SRC/usv_gazebo/launch/gazebo_spawn.launch.py" \
          "$HOME/validate_mission.sh" \
          "$HOME/diagnose_tf.sh" \
-         "$HOME/respawn_usv.sh"
+         "$HOME/respawn_usv.sh" \
+         "$HOME/diagnose_move.sh"
 echo "    已同步 15 个源文件 + 3 个诊断脚本（含 2 个自定义行为树）"
 
 echo "==> [2/4] colcon build"
@@ -62,6 +72,9 @@ test -x "$SRC/usv_gazebo/scripts/usv_kinematic_driver.py" && echo "    驱动脚
 echo "-- 驱动应使用 set_entity_state，world 应加载 gazebo_ros_state 插件 --"
 grep -n "set_entity_state\|set_model_state" "$SRC/usv_gazebo/scripts/usv_kinematic_driver.py" | head -8
 grep -n "libgazebo_ros_state.so" "$SRC/usv_gazebo/worlds/ocean.world"
+echo "-- spawn 应为带重试的 spawn_usv_retry.py（非一次性 spawn_entity.py）--"
+grep -n "spawn_usv_retry.py\|spawn_entity.py" "$SRC/usv_gazebo/launch/gazebo_spawn.launch.py"
+test -x "$SRC/usv_gazebo/scripts/spawn_usv_retry.py" && echo "    spawn 重试脚本可执行 OK"
 echo "-- spawn z 应为 0.28 --"
 grep -n "default_value='0.28'" "$SRC/usv_gazebo/launch/gazebo_spawn.launch.py"
 echo "-- TF 发布（仅 EKF 应为 true）--"
@@ -93,6 +106,14 @@ grep -n "behavior_trees" "$SRC/usv_navigation/CMakeLists.txt"
 echo "-- 航点/动态障碍一致性 --"
 grep -n "goal_checker_plugins\|desired_linear_vel\|min_approach_linear_velocity\|approach_velocity_scaling_dist\|use_collision_detection\|use_regulated_linear_velocity_scaling\|max_angular_accel\|allow_reversing\|lookahead_dist\|use_velocity_scaled_lookahead_dist\|waypoint_pause_duration\|bt_default_timeout\|required_movement_radius\|movement_time_allowance\|xy_goal_tolerance\|yaw_goal_tolerance\|use_rotate_to_heading\|obstacle_min_range" "$SRC/usv_navigation/config/nav2_params.yaml"
 grep -n "frame_id =" "$SRC/usv_navigation/scripts/dynamic_obstacle.py"
+echo "-- 可见障碍球：world 模型与脚本联动 --"
+grep -n "dynamic_obstacle_vis" "$SRC/usv_gazebo/worlds/ocean.world" \
+  "$SRC/usv_navigation/scripts/dynamic_obstacle.py"
+echo "-- costmap 动态障碍应 clearing:true（否则留下永久墙）--"
+grep -n -A8 "dynamic_obstacles:" "$SRC/usv_navigation/config/nav2_params.yaml" | grep -E "dynamic_obstacles:|clearing:|data_type:"
+echo "-- RViz 点选目标：Fixed Frame=odom + SetGoal(发布/goal_pose) + 桥接脚本 --"
+grep -n "Fixed Frame\|rviz_default_plugins/SetGoal\|/goal_pose" "$SRC/usv_description/rviz/usv_view.rviz"
+grep -n "goal_pose\|NavigateToPose\|behavior_tree" "$SRC/usv_navigation/scripts/rviz_goal_bridge.py" | head -8
 echo "-- xacro 展开 --"
 xacro "$SRC/usv_description/urdf/usv.urdf.xacro" > "$HOME/usv.urdf"
 echo "    xacro OK ($(wc -c < "$HOME/usv.urdf") bytes)"
