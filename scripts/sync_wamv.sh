@@ -8,6 +8,14 @@ BASE="/mnt/d/WorkBuddy工作空间/ROS2"
 WS="$HOME/usv_ws"
 SRC="$WS/src"
 
+# WAM-V 力推进依赖 Gazebo Classic 插件 libgazebo_ros_force.so，
+# 该插件只有 Humble 发布（Jazzy 只保留 gazebo_msgs）。
+# 若机器上同时装了 Jazzy，必须显式切回 Humble，否则编译虽过、运行必失败。
+if [ -f /opt/ros/humble/setup.bash ]; then
+  source /opt/ros/humble/setup.bash
+fi
+echo ">>> 当前 ROS_DISTRO=$ROS_DISTRO（本分支必须为 humble）"
+
 echo "==> [1/4] 同步 WAM-V 分支文件（独立文件名，不覆盖 main）"
 # 按各包 CMakeLists 的 install(DIRECTORY) 清单，整目录同步：
 # 目录缺失会让 ament_cmake_symlink_install_directory() 直接报错中断构建。
@@ -84,11 +92,12 @@ echo "-- 推力控制器已安装 --"
 ros2 pkg executables usv_gazebo | grep wamv_thrust_controller || true
 test -x "$SRC/usv_gazebo/scripts/wamv_thrust_controller.py" && echo "    控制脚本可执行 OK"
 echo "-- ROS2 force 插件存在 --"
-ls "$ROS_DISTRO" >/dev/null 2>&1 || true
-if ls /opt/ros/$ROS_DISTRO/lib/libgazebo_ros_force.so >/dev/null 2>&1; then
+if [ "$ROS_DISTRO" != "humble" ]; then
+  echo "    [错误] 当前 ROS_DISTRO=$ROS_DISTRO；WAM-V 力插件仅 Humble 发布，请先切回 Humble"
+elif ls /opt/ros/$ROS_DISTRO/lib/libgazebo_ros_force.so >/dev/null 2>&1; then
   echo "    libgazebo_ros_force.so OK"
 else
-  echo "    [警告] 未找到 libgazebo_ros_force.so，请 sudo apt install ros-$ROS_DISTRO-gazebo-ros-pkgs"
+  echo "    [警告] 未找到 libgazebo_ros_force.so，请 sudo apt install ros-humble-gazebo-ros-pkgs"
 fi
 echo "-- WAM-V 导航配置：船体尺寸/预瞄/避障参数应为 WAM-V 值 --"
 grep -nE "robot_radius: 1.15|inflation_radius: 1.6|lookahead_dist: 2.2|obstacle_min_range: 1.3" \
