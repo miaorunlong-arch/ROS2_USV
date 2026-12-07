@@ -17,6 +17,8 @@ install(PROGRAMS
   scripts/rviz_goal_bridge.py
   scripts/send_path_wamv.py
   scripts/rviz_goal_bridge_wamv.py
+  scripts/dynamic_obstacle_jazzy.py
+  scripts/static_obstacles_jazzy.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

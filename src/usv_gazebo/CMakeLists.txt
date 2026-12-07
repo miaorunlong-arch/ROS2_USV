@@ -14,6 +14,7 @@ install(PROGRAMS
   scripts/usv_kinematic_driver.py
   scripts/spawn_usv_retry.py
   scripts/wamv_thrust_controller.py
+  scripts/wamv_jazzy_thrust_controller.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

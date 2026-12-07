@@ -1,0 +1,21 @@
+# ros_gz_bridge config for the WAM-V Jazzy / Gazebo Harmonic stack.
+# Load with:  ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:=<this file>
+
+# ROS -> Gazebo: persistent wrench applied to the WAM-V (real thrust).
+- topic_name: "/world/ocean_wamv/wrench/persistent"
+  ros_type_name: "ros_gz_interfaces/msg/EntityWrench"
+  gz_type_name: "gz.msgs.EntityWrench"
+  direction: ROS_TO_GZ
+
+# Gazebo -> ROS: ground-truth model pose, used by the thrust controller to
+# publish /odom and to compute velocity feedback (P control with damping).
+- topic_name: "/world/ocean_wamv/model/wam_v/pose"
+  ros_type_name: "geometry_msgs/msg/PoseStamped"
+  gz_type_name: "gz.msgs.Pose"
+  direction: GZ_TO_ROS
+
+# ROS -> Gazebo service: move the visible red obstacle sphere.
+- service_name: "/world/ocean_wamv/set_pose"
+  ros_type_name: "ros_gz_interfaces/srv/SetEntityPose"
+  gz_req_type_name: "gz.msgs.Pose"
+  gz_rep_type_name: "gz.msgs.Boolean"

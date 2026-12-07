@@ -1,0 +1,107 @@
+<?xml version="1.0" ?>
+<!--
+  WAM-V ocean world for ROS2 Jazzy + Gazebo Harmonic (SDF 1.9).
+
+  Differences from ocean_wamv.world (Gazebo Classic):
+    * No libgazebo_ros_* / libhector_* plugins (Jazzy does not publish them).
+    * gz::sim::systems::ApplyLinkWrench is the "thruster plugin": ROS sends
+      EntityWrench messages through ros_gz_bridge to /world/ocean_wamv/wrench/persistent.
+    * gravity = 0 so the catamaran stays on the water plane without buoyancy.
+    * Static obstacles match the point cloud published by static_obstacles_jazzy.py.
+-->
+<sdf version="1.9">
+  <world name="ocean_wamv">
+    <gravity>0 0 0</gravity>
+
+    <!-- Core systems required by Harmonic -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <!-- Real thrust: ROS -> EntityWrench -> persistent force on the WAM-V -->
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.5 -1</direction>
+    </light>
+
+    <!-- Water surface: visual reference plane, no collision needed -->
+    <model name="water_plane">
+      <static>true</static>
+      <pose>0 0 -0.06 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>120 120</size></plane></geometry>
+          <material>
+            <ambient>0.05 0.25 0.42 1</ambient>
+            <diffuse>0.08 0.38 0.60 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>120 120</size></plane></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- Static obstacles: same positions as the Classic world and the point cloud -->
+    <model name="buoy_1">
+      <static>true</static>
+      <pose>4.0 4.0 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+          <material><ambient>0.9 0.45 0.05 1</ambient><diffuse>1.0 0.55 0.08 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="buoy_2">
+      <static>true</static>
+      <pose>8.0 -4.0 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+          <material><ambient>0.9 0.45 0.05 1</ambient><diffuse>1.0 0.55 0.08 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="obstacle_barge">
+      <static>true</static>
+      <pose>13.0 0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>3.0 1.5 1.2</size></box></geometry>
+          <material><ambient>0.35 0.36 0.38 1</ambient><diffuse>0.45 0.46 0.48 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>3.0 1.5 1.2</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- Moving red obstacle. dynamic_obstacle_jazzy.py moves it via the
+         bridged /world/ocean_wamv/set_pose service so Gazebo matches costmap. -->
+    <model name="dynamic_obstacle_vis">
+      <static>false</static>
+      <pose>6.0 0.0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><sphere><radius>0.6</radius></sphere></geometry>
+          <material><ambient>0.8 0.05 0.05 1</ambient><diffuse>1.0 0.08 0.08 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
