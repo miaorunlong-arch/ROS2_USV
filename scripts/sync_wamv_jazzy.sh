@@ -85,6 +85,12 @@ grep -n "wrench/persistent\|model/wam_v/pose\|set_pose" \
 echo "-- costmap 应无 scan，静态障碍点云已接入 --"
 grep -n "observation_sources\|static_obstacles:" \
   "$SRC/usv_navigation/config/nav2_params_wamv_jazzy.yaml" | head -8
+echo "-- Nav2 插件名必须为 Jazzy 的 :: 格式（/ 格式会在启动时报 plugin does not exist）--"
+if grep -n "plugin:.*\/" "$SRC/usv_navigation/config/nav2_params_wamv_jazzy.yaml"; then
+  echo "    [错误] 仍有 / 格式插件名，planner_server 会 FATAL！请重新同步脚本。"
+else
+  echo "    OK 所有插件名为 :: 格式"
+fi
 echo "-- 新脚本已安装 --"
 ros2 pkg executables usv_gazebo | grep wamv_jazzy_thrust_controller || true
 ros2 pkg executables usv_navigation | grep -E "static_obstacles_jazzy|dynamic_obstacle_jazzy" || true

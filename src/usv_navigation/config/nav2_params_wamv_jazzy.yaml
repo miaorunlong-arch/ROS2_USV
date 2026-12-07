@@ -16,7 +16,7 @@ bt_navigator:
     default_bt_xml_filename: ""          # 留空使用 navigate_to_pose_w_replanning_and_recovery.xml
     bt_default_timeout: 60.0     # 船速较慢，10s 会在到位前超时并把航点记为 missed
     enable_groot_monitoring: false
-    # Humble 官方完整 BT 插件清单。行为树 XML（尤其 through_poses 默认树）
+    # Nav2 Jazzy BT 插件清单（关注插件名必须用 :: 而非 /）。行为树 XML（尤其 through_poses 默认树）
     # 用到 RemovePassedGoals 等节点，缺任一库会在 activate 阶段报
     # "Node not recognized"。若系统 .so 版本不同，跑 scripts/fix_bt_plugins_v2.sh 自动对齐。
     plugin_lib_names:
@@ -138,7 +138,7 @@ planner_server:
     use_sim_time: true
     planner_plugins: [GridBased]
     GridBased:
-      plugin: nav2_navfn_planner/NavfnPlanner
+      plugin: nav2_navfn_planner::NavfnPlanner
       tolerance: 0.5
       use_astar: true
       allow_unknown: true
@@ -151,13 +151,13 @@ behavior_server:
     robot_base_frame: base_link
     behavior_plugins: [spin, backup, drive_on_heading, wait]
     spin:
-      plugin: nav2_behaviors/Spin
+      plugin: nav2_behaviors::Spin
     backup:
-      plugin: nav2_behaviors/BackUp
+      plugin: nav2_behaviors::BackUp
     drive_on_heading:
-      plugin: nav2_behaviors/DriveOnHeading
+      plugin: nav2_behaviors::DriveOnHeading
     wait:
-      plugin: nav2_behaviors/Wait
+      plugin: nav2_behaviors::Wait
 
 waypoint_follower:
   ros__parameters:
