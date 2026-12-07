@@ -9,11 +9,24 @@ WS="$HOME/usv_ws"
 SRC="$WS/src"
 
 echo "==> [1/4] 同步 WAM-V 分支文件（独立文件名，不覆盖 main）"
-mkdir -p "$SRC/usv_description/urdf" "$SRC/usv_gazebo/worlds" \
-         "$SRC/usv_gazebo/launch" "$SRC/usv_gazebo/scripts" \
-         "$SRC/usv_bringup/launch" "$SRC/usv_navigation/config" \
-         "$SRC/usv_navigation/behavior_trees" "$SRC/usv_navigation/launch" \
-         "$SRC/usv_navigation/scripts"
+# 按各包 CMakeLists 的 install(DIRECTORY) 清单，整目录同步：
+# 目录缺失会让 ament_cmake_symlink_install_directory() 直接报错中断构建。
+# 用整目录同步而非逐点列举，避免再次漏拷 urdf/launch/rviz/config 等。
+for spec in \
+  "usv_description urdf launch rviz" \
+  "usv_gazebo worlds launch config" \
+  "usv_localization config launch" \
+  "usv_navigation behavior_trees config launch" \
+  "usv_bringup launch"; do
+  set -- $spec
+  pkg=$1
+  shift
+  for d in "$@"; do
+    mkdir -p "$SRC/$pkg/$d"
+    cp -r "$BASE/src/$pkg/$d/." "$SRC/$pkg/$d/"
+  done
+done
+mkdir -p "$SRC/usv_gazebo/scripts" "$SRC/usv_navigation/scripts"
 
 # 每个 ROS2 包都必须有 package.xml + CMakeLists.txt，否则 colcon 直接报
 # "File .../package.xml does not exist" 并中断整个构建。
