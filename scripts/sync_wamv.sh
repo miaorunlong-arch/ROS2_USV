@@ -40,14 +40,17 @@ cp "$BASE/src/usv_navigation/behavior_trees/usv_to_pose_wamv.xml" "$SRC/usv_navi
 cp "$BASE/src/usv_navigation/launch/navigation_wamv.launch.py" "$SRC/usv_navigation/launch/"
 cp "$BASE/src/usv_navigation/scripts/send_path_wamv.py" "$SRC/usv_navigation/scripts/"
 cp "$BASE/src/usv_navigation/scripts/rviz_goal_bridge_wamv.py" "$SRC/usv_navigation/scripts/"
+# CMakeLists 的 install(PROGRAMS) 同时安装 main 与 WAM-V 的全部脚本；
+# 只同步 WAM-V 脚本会导致 ament_cmake_symlink_install_programs() 报 can't find。
+cp "$BASE/src/usv_navigation/scripts/"*.py "$SRC/usv_navigation/scripts/"
+cp "$BASE/src/usv_gazebo/scripts/"*.py "$SRC/usv_gazebo/scripts/"
 cp "$BASE/scripts/validate_wamv_mission.sh" "$HOME/validate_wamv_mission.sh"
 
-chmod +x "$SRC/usv_gazebo/scripts/wamv_thrust_controller.py" \
+chmod +x "$SRC/usv_gazebo/scripts/"*.py \
          "$SRC/usv_gazebo/launch/wamv_spawn.launch.py" \
          "$SRC/usv_bringup/launch/wamv_sim.launch.py" \
          "$SRC/usv_navigation/launch/navigation_wamv.launch.py" \
-         "$SRC/usv_navigation/scripts/send_path_wamv.py" \
-         "$SRC/usv_navigation/scripts/rviz_goal_bridge_wamv.py" \
+         "$SRC/usv_navigation/scripts/"*.py \
          "$HOME/validate_wamv_mission.sh"
 
 echo "==> [2/4] colcon build"
