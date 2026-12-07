@@ -15,6 +15,15 @@ mkdir -p "$SRC/usv_description/urdf" "$SRC/usv_gazebo/worlds" \
          "$SRC/usv_navigation/behavior_trees" "$SRC/usv_navigation/launch" \
          "$SRC/usv_navigation/scripts"
 
+# 每个 ROS2 包都必须有 package.xml + CMakeLists.txt，否则 colcon 直接报
+# "File .../package.xml does not exist" 并中断整个构建。
+# 这里统一补齐所有包的元数据，避免工作区被部分同步后留下残缺包。
+for pkg in usv_description usv_gazebo usv_localization usv_navigation usv_bringup; do
+  mkdir -p "$SRC/$pkg"
+  [ -f "$BASE/src/$pkg/package.xml" ] && cp "$BASE/src/$pkg/package.xml" "$SRC/$pkg/"
+  [ -f "$BASE/src/$pkg/CMakeLists.txt" ] && cp "$BASE/src/$pkg/CMakeLists.txt" "$SRC/$pkg/"
+done
+
 # WAM-V 双体船模型
 cp "$BASE/src/usv_description/urdf/wam_v.urdf.xacro" "$SRC/usv_description/urdf/"
 # WAM-V 世界（重力 0，含障碍）
@@ -24,9 +33,6 @@ cp "$BASE/src/usv_gazebo/scripts/wamv_thrust_controller.py" "$SRC/usv_gazebo/scr
 # launch
 cp "$BASE/src/usv_gazebo/launch/wamv_spawn.launch.py" "$SRC/usv_gazebo/launch/"
 cp "$BASE/src/usv_bringup/launch/wamv_sim.launch.py" "$SRC/usv_bringup/launch/"
-# 构建声明（安装新脚本）
-cp "$BASE/src/usv_gazebo/CMakeLists.txt" "$SRC/usv_gazebo/"
-
 # ---- 导航 / 航路规划 / 动态避障（WAM-V 专用，独立文件名）----
 cp "$BASE/src/usv_navigation/config/nav2_params_wamv.yaml" "$SRC/usv_navigation/config/"
 cp "$BASE/src/usv_navigation/behavior_trees/usv_through_poses_wamv.xml" "$SRC/usv_navigation/behavior_trees/"
@@ -34,7 +40,6 @@ cp "$BASE/src/usv_navigation/behavior_trees/usv_to_pose_wamv.xml" "$SRC/usv_navi
 cp "$BASE/src/usv_navigation/launch/navigation_wamv.launch.py" "$SRC/usv_navigation/launch/"
 cp "$BASE/src/usv_navigation/scripts/send_path_wamv.py" "$SRC/usv_navigation/scripts/"
 cp "$BASE/src/usv_navigation/scripts/rviz_goal_bridge_wamv.py" "$SRC/usv_navigation/scripts/"
-cp "$BASE/src/usv_navigation/CMakeLists.txt" "$SRC/usv_navigation/"
 cp "$BASE/scripts/validate_wamv_mission.sh" "$HOME/validate_wamv_mission.sh"
 
 chmod +x "$SRC/usv_gazebo/scripts/wamv_thrust_controller.py" \
