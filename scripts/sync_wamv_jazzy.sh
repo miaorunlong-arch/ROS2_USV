@@ -14,6 +14,21 @@ if [ -f /opt/ros/jazzy/setup.bash ]; then
 fi
 echo ">>> 当前 ROS_DISTRO=$ROS_DISTRO（本脚本需要 jazzy）"
 
+echo "==> [0/4] 清理残留的 VRX 波浪插件 GUI 配置"
+# 之前若装过 VRX / RobotX，Gazebo 会把 vrx::WaveVisual 存进默认 gui.config，
+# 但当前系统没有 libWaveVisual.so，每次启动都会刷
+#   Failed to load system plugin [libWaveVisual.so]
+# 备份后删除，让 Gazebo 下次启动自动重建干净的默认 GUI 配置。
+for cfg in "$HOME"/.gz/sim/*/gui.config "$HOME"/.gz/sim/*/playback_gui.config; do
+  [ -f "$cfg" ] || continue
+  if grep -q "WaveVisual\|vrx::" "$cfg"; then
+    cp -f "$cfg" "$cfg.bak-vrx"
+    rm -f "$cfg"
+    echo "    已清理并备份: $cfg -> $cfg.bak-vrx"
+  fi
+done
+echo "    (无输出即表示默认 GUI 配置本来就干净)"
+
 echo "==> [1/4] 全量同步包元数据与目录（按 CMakeLists 安装清单）"
 for spec in \
   "usv_description urdf launch rviz" \
