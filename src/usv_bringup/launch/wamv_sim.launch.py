@@ -33,6 +33,6 @@ def generate_launch_description():
         # 2) Localization (EKF + NavSat) - unchanged from main branch
         _include('usv_localization', 'localization.launch.py'),
 
-        # 3) Navigation (Nav2 stack) - unchanged from main branch
-        _include('usv_navigation', 'navigation.launch.py'),
+        # 3) Navigation (Nav2 stack) - WAM-V tuned config (larger hull/lookahead)
+        _include('usv_navigation', 'navigation_wamv.launch.py'),
     ])

@@ -109,27 +109,62 @@ ros2 topic echo /odom --field pose.pose.position
 
 应看到 x 持续增大。停掉 `cmd_vel` 后船应在若干秒内减速停下。
 
-### 4. 跑闭环航线（终端 C）
+### 4. 一键验证「导航 + 航路规划 + 动态避障」（终端 B）
 
 ```bash
 source ~/usv_ws/install/setup.bash
-ros2 run usv_navigation send_path.py
+bash ~/validate_wamv_mission.sh
 ```
 
-`poses remaining` 应单调递减。
+该脚本会：检查 5 个导航节点生命周期 → 确认推力链 → 启动动态障碍
+（红球横扫航线）→ 发送 17 点闭环航线 → 采集 `/cmd_vel` 判定是否真在动。
+末尾输出 `✅ PASS` 即表示 controller 持续发出非零前进速度。
 
-### 5. RViz 点选目标
+### 5. 手动跑闭环航线（可选，终端 C）
 
 ```bash
-# 终端 D：桥接节点
 source ~/usv_ws/install/setup.bash
-ros2 run usv_navigation rviz_goal_bridge.py
+ros2 run usv_navigation send_path_wamv.py
+```
+
+注意用 **`send_path_wamv.py`**（不是 main 的 `send_path.py`）：它显式指定
+WAM-V 专用行为树 `usv_through_poses_wamv.xml`（`RemovePassedGoals radius=1.5`，
+适配长船体）。`poses remaining` 应单调递减。
+
+### 6. RViz 点选目标
+
+```bash
+# 终端 D：WAM-V 桥接节点
+source ~/usv_ws/install/setup.bash
+ros2 run usv_navigation rviz_goal_bridge_wamv.py
 # 终端 E：RViz
 source ~/usv_ws/install/setup.bash
 rviz2 -d ~/usv_ws/src/usv_description/rviz/usv_view.rviz
 ```
 
-用工具栏 `2D Goal Pose` 点选目标。
+用工具栏 `2D Goal Pose` 点选目标（不是 `Nav2 Goal`）。桥接用
+`rviz_goal_bridge_wamv.py`，附 WAM-V 专用单目标行为树。
+
+## WAM-V 导航/避障适配参数
+
+`nav2_params_wamv.yaml` 相对 main 的 `nav2_params.yaml` 只改了船体相关量，
+控制逻辑（RPP、闭环两段、恢复动作）完全沿用已调通的版本：
+
+| 参数 | main | WAM-V | 原因 |
+|------|------|-------|------|
+| `robot_radius` | 0.65 | **1.15** | WAM-V 半宽 = 浮筒 y(0.85)+r(0.24) = 1.09m |
+| `inflation_radius` | 1.2 | **1.6** | 大船需要更大安全膨胀区 |
+| `lookahead_dist` | 1.2 | **2.2** | 船长 3.6m，1.2m 预瞄过短会剧烈打舵 |
+| `min/max_lookahead_dist` | 0.8/2.5 | **1.5/3.5** | 下限须 > 到达容差 1.0m，避免 rotate-to-heading 死锁 |
+| 激光 `obstacle_min_range` | 2.0 | **1.3** | 激光在桅杆中部，到浮筒约 0.61m；1.3m 滤自身回波又不漏检障碍 |
+| `RemovePassedGoals radius` | 1.1 | **1.5** | 须 > 到达容差 1.0，且适配长船 |
+
+动态避障用 `dynamic_obstacle.py` 发布 `/dynamic_obstacles` 点云（odom 帧），
+`clearing: true` 让障碍扫过后旧位置被清除，不留永久墙。可见红球由同一节点
+通过 `set_entity_state` 同步移动，与 costmap 避障一致。
+
+若船在转弯处绕圈/停顿，优先调 `lookahead_dist`（±0.4）和 `kp_angular`
+（见上一节）；若贴障碍太近，调大 `inflation_radius`。
 
 ## 调参
 

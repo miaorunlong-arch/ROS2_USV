@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<!--
+  USV 专用 NavigateThroughPoses 行为树（ROS2 Humble）。
+
+  与 Nav2 默认 navigate_through_poses_w_replanning_and_recovery.xml 的两处关键差异：
+
+  1) RemovePassedGoals radius = 1.5 m
+     默认 radius=0.7 m 小于 nav2_params.yaml 的 xy_goal_tolerance=1.0 m。WAM-V 船体更长，这里用 1.5 m。
+     船从 0.7~1.0 m 处"路过"某航点时，goal_checker 认为已到达，但
+     RemovePassedGoals 不删除它；每 3 秒重规划又把船拉回去，形成绕圈。
+     这里把 radius 调到略大于到达容差，保证"判定到达"与"删除航点"一致。
+
+  2) RemovePassedGoals 显式指定 global_frame="odom"
+     该节点的 global_frame 输入端口默认是 "map"，而本项目 nav2_params.yaml、
+     costmap、目标点全部使用 odom 帧。若不显式指定，它拿 map 系船位去和
+     odom 系航点比距离：路过航点永远删不掉，每 2 秒重规划又把船拉回旧航点，
+     表现为走一段就掉头绕圈。这是"走一小段又开始转圈"的直接原因。
+
+  3) 恢复动作去掉 Spin / BackUp
+     默认恢复链包含 Spin 1.57 rad，跟踪一旦失败就原地转 90°，连续失败
+     表现为船在航点附近不停转圈；USV 也不需要 BackUp 倒车。
+     只保留清代价地图与重试。
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="0.5">
+          <RecoveryNode number_of_retries="1" name="ComputePathThroughPoses">
+            <ReactiveSequence>
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="1.5"
+                                 global_frame="odom" robot_base_frame="base_link"/>
+              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+            </ReactiveSequence>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Sequence name="ClearingActions">
+          <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

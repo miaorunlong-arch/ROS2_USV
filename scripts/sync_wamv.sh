@@ -11,7 +11,9 @@ SRC="$WS/src"
 echo "==> [1/4] 同步 WAM-V 分支文件（独立文件名，不覆盖 main）"
 mkdir -p "$SRC/usv_description/urdf" "$SRC/usv_gazebo/worlds" \
          "$SRC/usv_gazebo/launch" "$SRC/usv_gazebo/scripts" \
-         "$SRC/usv_bringup/launch"
+         "$SRC/usv_bringup/launch" "$SRC/usv_navigation/config" \
+         "$SRC/usv_navigation/behavior_trees" "$SRC/usv_navigation/launch" \
+         "$SRC/usv_navigation/scripts"
 
 # WAM-V 双体船模型
 cp "$BASE/src/usv_description/urdf/wam_v.urdf.xacro" "$SRC/usv_description/urdf/"
@@ -25,9 +27,23 @@ cp "$BASE/src/usv_bringup/launch/wamv_sim.launch.py" "$SRC/usv_bringup/launch/"
 # 构建声明（安装新脚本）
 cp "$BASE/src/usv_gazebo/CMakeLists.txt" "$SRC/usv_gazebo/"
 
+# ---- 导航 / 航路规划 / 动态避障（WAM-V 专用，独立文件名）----
+cp "$BASE/src/usv_navigation/config/nav2_params_wamv.yaml" "$SRC/usv_navigation/config/"
+cp "$BASE/src/usv_navigation/behavior_trees/usv_through_poses_wamv.xml" "$SRC/usv_navigation/behavior_trees/"
+cp "$BASE/src/usv_navigation/behavior_trees/usv_to_pose_wamv.xml" "$SRC/usv_navigation/behavior_trees/"
+cp "$BASE/src/usv_navigation/launch/navigation_wamv.launch.py" "$SRC/usv_navigation/launch/"
+cp "$BASE/src/usv_navigation/scripts/send_path_wamv.py" "$SRC/usv_navigation/scripts/"
+cp "$BASE/src/usv_navigation/scripts/rviz_goal_bridge_wamv.py" "$SRC/usv_navigation/scripts/"
+cp "$BASE/src/usv_navigation/CMakeLists.txt" "$SRC/usv_navigation/"
+cp "$BASE/scripts/validate_wamv_mission.sh" "$HOME/validate_wamv_mission.sh"
+
 chmod +x "$SRC/usv_gazebo/scripts/wamv_thrust_controller.py" \
          "$SRC/usv_gazebo/launch/wamv_spawn.launch.py" \
-         "$SRC/usv_bringup/launch/wamv_sim.launch.py"
+         "$SRC/usv_bringup/launch/wamv_sim.launch.py" \
+         "$SRC/usv_navigation/launch/navigation_wamv.launch.py" \
+         "$SRC/usv_navigation/scripts/send_path_wamv.py" \
+         "$SRC/usv_navigation/scripts/rviz_goal_bridge_wamv.py" \
+         "$HOME/validate_wamv_mission.sh"
 
 echo "==> [2/4] colcon build"
 cd "$WS"
@@ -53,10 +69,19 @@ if ls /opt/ros/$ROS_DISTRO/lib/libgazebo_ros_force.so >/dev/null 2>&1; then
 else
   echo "    [警告] 未找到 libgazebo_ros_force.so，请 sudo apt install ros-$ROS_DISTRO-gazebo-ros-pkgs"
 fi
-echo "-- 新 launch 文件 --"
+echo "-- WAM-V 导航配置：船体尺寸/预瞄/避障参数应为 WAM-V 值 --"
+grep -nE "robot_radius: 1.15|inflation_radius: 1.6|lookahead_dist: 2.2|obstacle_min_range: 1.3" \
+  "$SRC/usv_navigation/config/nav2_params_wamv.yaml" | head -8
+echo "-- 行为树 RemovePassedGoals radius 应 1.5 且 global_frame=odom --"
+grep -n "RemovePassedGoals" "$SRC/usv_navigation/behavior_trees/usv_through_poses_wamv.xml"
+echo "-- WAM-V 导航脚本已安装 --"
+ros2 pkg executables usv_navigation | grep -E "send_path_wamv|rviz_goal_bridge_wamv" || true
+echo "-- wamv_sim 应引用 navigation_wamv.launch.py --"
+grep -n "navigation_wamv.launch.py" "$SRC/usv_bringup/launch/wamv_sim.launch.py"
+echo "-- launch 文件可解析 --"
 ros2 launch usv_bringup wamv_sim.launch.py --show-args 2>&1 | head -20 || true
 
 echo
 echo "✅ WAM-V 分支同步与编译完成"
 echo "下一步：终端A执行  ros2 launch usv_bringup wamv_sim.launch.py"
-echo "        终端B执行  bash ~/validate_mission.sh"
+echo "        终端B执行  bash ~/validate_wamv_mission.sh"
