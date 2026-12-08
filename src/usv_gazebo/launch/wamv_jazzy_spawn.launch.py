@@ -39,10 +39,11 @@ def generate_launch_description():
         launch_arguments={'gz_args': '-r ' + world}.items(),
     )
 
+    # 节点名加 wamv_ 前缀，避免与残留的 main 版同名节点冲突被 ROS 关闭。
     robot_state_pub = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
-        name='robot_state_publisher',
+        name='wamv_robot_state_publisher',
         parameters=[{'robot_description': robot_description, 'use_sim_time': True}],
         output='screen',
     )
@@ -50,18 +51,23 @@ def generate_launch_description():
     joint_state_pub = Node(
         package='joint_state_publisher',
         executable='joint_state_publisher',
-        name='joint_state_publisher',
+        name='wamv_joint_state_publisher',
         parameters=[{'robot_description': robot_description, 'use_sim_time': True}],
         output='screen',
     )
 
+    # 关键：用 string 参数直接传展开后的 URDF，而不是订阅 /robot_description 话题。
+    # create.cpp 中 string 优先级高于 topic；旧 sim.launch.py 若残留，其
+    # robot_state_publisher 会在 /robot_description 上锁存旧平板船 URDF，
+    # spawn 从话题读就会拿到旧船 —— 这正是 Gazebo 里出现旧船的根因。
+    # 传 string 后 spawn 完全不依赖话题，彻底避免污染。
     spawn = Node(
         package='ros_gz_sim',
         executable='create',
         name='spawn_wamv',
         parameters=[{
             'world': 'ocean_wamv',
-            'topic': '/robot_description',
+            'string': robot_description,
             'name': 'wam_v',
             'x': 0.0,
             'y': 0.0,
