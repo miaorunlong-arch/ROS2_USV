@@ -31,7 +31,7 @@ echo "    (无输出即表示默认 GUI 配置本来就干净)"
 
 echo "==> [1/4] 全量同步包元数据与目录（按 CMakeLists 安装清单）"
 for spec in \
-  "usv_description urdf launch rviz" \
+  "usv_description urdf launch rviz meshes" \
   "usv_gazebo worlds launch config" \
   "usv_localization config launch" \
   "usv_navigation behavior_trees config launch" \
@@ -109,9 +109,27 @@ if [ -f /usr/lib/x86_64-linux-gnu/gz-sim-8/plugins/libgz-sim-apply-link-wrench-s
 else
   echo "    [警告] 未找到 ApplyLinkWrench 插件，请 sudo apt install ros-jazzy-gz-sim"
 fi
-echo "-- xacro 展开 --"
+echo "-- VRX 官方 WAM-V mesh / 贴图完整性（8 个文件，缺一会导致模型显示异常）--"
+MESH_DIR="$SRC/usv_description/meshes/wamv"
+for m in \
+  "WAM-V-Base/mesh/WAM-V-Base.dae" \
+  "engine/mesh/engine.dae" \
+  "propeller/mesh/propeller.dae" \
+  "WAM-V-Base/mesh/WAM-V_Albedo.png" \
+  "WAM-V-Base/mesh/WAM-V_Normal.png" \
+  "WAM-V-Base/mesh/WAM-V_Roughness.png" \
+  "WAM-V-Base/mesh/WAM-V_Metalness.png" \
+  "WAM-V-Base/mesh/WamV.png"; do
+  if [ -s "$MESH_DIR/$m" ]; then
+    echo "    OK  $m ($(wc -c < "$MESH_DIR/$m") bytes)"
+  else
+    echo "    [缺] $m -> 重新运行同步脚本，确认 Windows 端 meshes/wamv 目录已拷入"
+  fi
+done
+echo "-- xacro 展开（含 $(env HOME) 绝对路径，mesh 引用应指向上面的目录）--"
 xacro "$SRC/usv_description/urdf/wam_v_jazzy.urdf.xacro" > "$HOME/wam_v_jazzy.urdf"
 echo "    xacro OK ($(wc -c < "$HOME/wam_v_jazzy.urdf") bytes)"
+grep -c "\.dae" "$HOME/wam_v_jazzy.urdf" | xargs echo "    展开后 mesh 引用数 (应为 3):"
 echo "-- world 应含 ApplyLinkWrench，且无 Classic 插件 --"
 grep -n "gz-sim-apply-link-wrench-system\|world name=\"ocean_wamv\"" \
   "$SRC/usv_gazebo/worlds/ocean_wamv_jazzy.sdf"
