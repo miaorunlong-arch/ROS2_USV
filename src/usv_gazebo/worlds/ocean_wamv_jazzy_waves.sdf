@@ -1,0 +1,155 @@
+<?xml version="1.0" ?>
+<!--
+  WAM-V ocean world for ROS2 Jazzy + Gazebo Harmonic with VRX GERSTNER WAVES.
+
+  This is the "visual waves only" variant (phase 1):
+    * Water surface = OSRF/VRX `coast_waves` model (libWaveVisual.so), a real
+      animated Gerstner wave shader (6km x 6km waterlow.dae mesh).
+    * Wave parameters are broadcast on /vrx/wavefield/parameters by
+      vrx::PublisherPlugin. WaveVisual subscribes to the same topic.
+    * gravity is STILL 0 and no buoyancy plugin is attached. The WAM-V keeps
+      the exact same dynamics as the flat-water world: thrust via
+      ApplyLinkWrench, pose from the bridge, Nav2 unchanged. The boat will NOT
+      bob with the waves in phase 1, only the water surface moves.
+
+  World name MUST stay "ocean_wamv": the ros_gz_bridge yaml and the thrust
+  controller hard-code /world/ocean_wamv/... topics.
+
+  Requires the VRX packages built and sourced (provides libWaveVisual.so,
+  libPublisherPlugin.so). See docs/VRX波浪接入说明.md.
+-->
+<sdf version="1.9">
+  <world name="ocean_wamv">
+    <!-- Keep zero gravity: no buoyancy, boat dynamics identical to flat world -->
+    <gravity>0 0 0</gravity>
+
+    <!-- Core systems required by Harmonic -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+    <!-- WaveVisual needs the Sensors system for the Ogre2 render context -->
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- Real thrust: ROS -> EntityWrench -> persistent force on the WAM-V -->
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <!-- No grid: the animated ocean surface replaces the debug grid -->
+    <scene>
+      <grid>false</grid>
+      <background>0.63 0.78 0.91</background>
+    </scene>
+
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- ===================== Animated ocean surface ===================== -->
+    <!-- Vendored VRX coast_waves model (meshes/waterlow.dae + Gerstner shaders).
+         Lowered to z=-0.25 so the wave crests sit just under the boat, which
+         is held at z=0.30 by the flat-water controller (no buoyancy in phase 1). -->
+    <include>
+      <name>coast_waves</name>
+      <pose>0 0 -0.25 0 0 0</pose>
+      <uri>coast_waves</uri>
+    </include>
+
+    <!-- Broadcast wave parameters every 2s; WaveVisual subscribes to this topic.
+         gain = wave height scale (try 0.3 calm / 0.8 rough), period in seconds,
+         direction in degrees, steepness 0=sine, 1=Gerstner crests. -->
+    <plugin filename="libPublisherPlugin.so" name="vrx::PublisherPlugin">
+      <message type="gz.msgs.Param" topic="/vrx/wavefield/parameters" every="2.0">
+        params {
+          key: "direction"
+          value {
+            type: DOUBLE
+            double_value: 0.0
+          }
+        }
+        params {
+          key: "gain"
+          value {
+            type: DOUBLE
+            double_value: 0.5
+          }
+        }
+        params {
+          key: "period"
+          value {
+            type: DOUBLE
+            double_value: 5.0
+          }
+        }
+        params {
+          key: "steepness"
+          value {
+            type: DOUBLE
+            double_value: 0.0
+          }
+        }
+      </message>
+    </plugin>
+
+    <!-- Static obstacles: same positions as the flat world and the point cloud -->
+    <model name="buoy_1">
+      <static>true</static>
+      <pose>4.0 4.0 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+          <material><ambient>0.9 0.45 0.05 1</ambient><diffuse>1.0 0.55 0.08 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="buoy_2">
+      <static>true</static>
+      <pose>8.0 -4.0 0.5 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+          <material><ambient>0.9 0.45 0.05 1</ambient><diffuse>1.0 0.55 0.08 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><cylinder><radius>0.3</radius><length>1.0</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="obstacle_barge">
+      <static>true</static>
+      <pose>13.0 0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>3.0 1.5 1.2</size></box></geometry>
+          <material><ambient>0.35 0.36 0.38 1</ambient><diffuse>0.45 0.46 0.48 1</diffuse></material>
+        </visual>
+        <collision name="collision">
+          <geometry><box><size>3.0 1.5 1.2</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- Moving red obstacle. dynamic_obstacle_jazzy.py moves it via the
+         bridged /world/ocean_wamv/set_pose service so Gazebo matches costmap. -->
+    <model name="dynamic_obstacle_vis">
+      <static>false</static>
+      <pose>6.0 0.0 0.6 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><sphere><radius>0.6</radius></sphere></geometry>
+          <material><ambient>0.8 0.05 0.05 1</ambient><diffuse>1.0 0.08 0.08 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
