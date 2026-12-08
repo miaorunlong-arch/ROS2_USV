@@ -50,6 +50,15 @@ for pkg in usv_description usv_gazebo usv_localization usv_navigation usv_bringu
   [ -f "$BASE/src/$pkg/CMakeLists.txt" ] && cp "$BASE/src/$pkg/CMakeLists.txt" "$SRC/$pkg/"
 done
 
+# 防呆：整目录同步会把 main 的旧 sim.launch.py 也带进来，它加载的是旧平板船 +
+# ocean.world。误用 `ros2 launch usv_bringup sim.launch.py` 会看到旧船却以为
+# WAM-V 没生效。这里直接改名禁用，让旧命令明确失败；回退 main 时重跑 main 的
+# 同步脚本即可把 sim.launch.py 恢复。
+if [ -f "$SRC/usv_bringup/launch/sim.launch.py" ]; then
+  mv "$SRC/usv_bringup/launch/sim.launch.py" "$SRC/usv_bringup/launch/sim.launch.py.main-disabled"
+  echo "    已禁用 main 旧 launch: sim.launch.py -> sim.launch.py.main-disabled"
+fi
+
 echo "==> [2/4] 同步 WAM-V Jazzy 专用文件"
 mkdir -p "$SRC/usv_gazebo/scripts" "$SRC/usv_navigation/scripts"
 cp "$BASE/src/usv_description/urdf/wam_v_jazzy.urdf.xacro" "$SRC/usv_description/urdf/"
