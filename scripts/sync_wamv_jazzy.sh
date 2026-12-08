@@ -41,7 +41,10 @@ for spec in \
   shift
   for d in "$@"; do
     mkdir -p "$SRC/$pkg/$d"
-    cp -r "$BASE/src/$pkg/$d/." "$SRC/$pkg/$d/"
+    # meshes 目录可能不在仓库里（二进制按需下载），源不存在时跳过而非中断
+    if [ -d "$BASE/src/$pkg/$d" ]; then
+      cp -r "$BASE/src/$pkg/$d/." "$SRC/$pkg/$d/"
+    fi
   done
 done
 for pkg in usv_description usv_gazebo usv_localization usv_navigation usv_bringup; do
@@ -60,6 +63,38 @@ if [ -f "$SRC/usv_bringup/launch/sim.launch.py" ]; then
 fi
 
 echo "==> [2/4] 同步 WAM-V Jazzy 专用文件"
+
+# --- VRX 官方 WAM-V mesh / 贴图（从 jsdelivr CDN 下载，WSL 里稳定） ---
+# 二进制不入库，同步时按需下载到 src/usv_description/meshes/wamv。
+# 目录布局与 VRX 官方一致，因为 engine/propeller 的 DAE 内嵌
+# ../../WAM-V-Base/mesh/WamV.png 相对路径。已存在且大小正确的文件会跳过。
+MESH_DIR="$SRC/usv_description/meshes/wamv"
+mkdir -p "$MESH_DIR/WAM-V-Base/mesh" "$MESH_DIR/engine/mesh" "$MESH_DIR/propeller/mesh"
+VRX_CDN="https://cdn.jsdelivr.net/gh/osrf/vrx@7609d1bd90ce7edb29d040a082f949e8b089c864/vrx_urdf/wamv_description/models"
+# 格式: "相对路径:期望字节数"
+MESH_MANIFEST="
+WAM-V-Base/mesh/WAM-V-Base.dae:911707
+WAM-V-Base/mesh/WAM-V_Albedo.png:6636672
+WAM-V-Base/mesh/WAM-V_Normal.png:5036763
+WAM-V-Base/mesh/WAM-V_Roughness.png:3134399
+WAM-V-Base/mesh/WAM-V_Metalness.png:240962
+WAM-V-Base/mesh/WamV.png:1959532
+engine/mesh/engine.dae:39419
+propeller/mesh/propeller.dae:26446
+"
+echo "$MESH_MANIFEST" | while read -r line; do
+  [ -z "$line" ] && continue
+  rel="${line%%:*}"; expect="${line##*:}"
+  dst="$MESH_DIR/$rel"
+  if [ -f "$dst" ] && [ "$(wc -c < "$dst")" -eq "$expect" ]; then
+    echo "    mesh 已存在跳过: $rel"
+    continue
+  fi
+  echo "    mesh 下载: $rel"
+  curl -fsSL --retry 3 --max-time 180 "$VRX_CDN/$rel" -o "$dst" || \
+    echo "    [警告] 下载失败: $rel（可手动重跑本脚本）"
+done
+
 mkdir -p "$SRC/usv_gazebo/scripts" "$SRC/usv_navigation/scripts"
 cp "$BASE/src/usv_description/urdf/wam_v_jazzy.urdf.xacro" "$SRC/usv_description/urdf/"
 cp "$BASE/src/usv_gazebo/worlds/ocean_wamv_jazzy.sdf" "$SRC/usv_gazebo/worlds/"
@@ -123,7 +158,7 @@ for m in \
   if [ -s "$MESH_DIR/$m" ]; then
     echo "    OK  $m ($(wc -c < "$MESH_DIR/$m") bytes)"
   else
-    echo "    [缺] $m -> 重新运行同步脚本，确认 Windows 端 meshes/wamv 目录已拷入"
+    echo "    [缺] $m -> 可重跑本脚本从 jsdelivr 下载，或检查网络"
   fi
 done
 echo "-- xacro 展开（含 $(env HOME) 绝对路径，mesh 引用应指向上面的目录）--"
