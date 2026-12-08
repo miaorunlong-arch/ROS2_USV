@@ -69,6 +69,9 @@ cp "$BASE/src/usv_localization/launch/localization_jazzy.launch.py" "$SRC/usv_lo
 cp "$BASE/src/usv_navigation/config/nav2_params_wamv_jazzy.yaml" "$SRC/usv_navigation/config/"
 cp "$BASE/src/usv_navigation/launch/navigation_jazzy.launch.py" "$SRC/usv_navigation/launch/"
 cp "$BASE/src/usv_bringup/launch/wamv_jazzy_sim.launch.py" "$SRC/usv_bringup/launch/"
+# RViz 专用配置：默认 usv_view.rviz 读 /home/miao/usv.urdf（main 旧平板船），
+# 本分支用独立配置指向 /home/miao/wam_v_jazzy.urdf，避免 RViz 里显示旧船。
+cp "$BASE/src/usv_description/rviz/usv_view_wamv_jazzy.rviz" "$SRC/usv_description/rviz/"
 cp "$BASE/src/usv_gazebo/scripts/"*.py "$SRC/usv_gazebo/scripts/"
 cp "$BASE/src/usv_navigation/scripts/"*.py "$SRC/usv_navigation/scripts/"
 cp "$BASE/scripts/validate_wamv_mission.sh" "$HOME/validate_wamv_mission.sh"
@@ -83,6 +86,15 @@ echo "==> [3/4] colcon build"
 cd "$WS"
 colcon build --symlink-install
 source install/setup.bash
+
+# 防呆第二层：--symlink-install 会在 install 里创建 sim.launch.py 符号链接，
+# 即使源文件已改名，链接名仍是 sim.launch.py，旧命令照样能启动旧船。
+# 编译后删除 install 里的旧链接，让 `ros2 launch usv_bringup sim.launch.py`
+# 明确报 file not found；wamv_jazzy_sim.launch.py 不受影响。
+if [ -e "$WS/install/usv_bringup/share/usv_bringup/launch/sim.launch.py" ]; then
+  rm -f "$WS/install/usv_bringup/share/usv_bringup/launch/sim.launch.py"
+  echo "    已从 install 移除旧 sim.launch.py 链接（防误启动旧船）"
+fi
 
 echo "==> [4/4] 静态验证"
 echo "-- ros_gz 关键包 --"
