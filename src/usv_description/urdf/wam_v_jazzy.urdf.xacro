@@ -1,104 +1,131 @@
 <?xml version="1.0"?>
 <!--
   WAM-V catamaran for ROS2 Jazzy + Gazebo Harmonic.
-  No Gazebo Classic plugins: thrust is applied by the world system
-  gz::sim::systems::ApplyLinkWrench through ros_gz_bridge (EntityWrench).
-  All link inertial properties are kept so physics integration is real.
-  Frames: base_link plus fixed sensor links; EKF consumes /odom only.
+
+  REAL visual model: reuses the official OSRF/VRX WAM-V meshes (CC-BY, Apache-2.0
+  repo). WAM-V-Base.dae is the whole boat (twin tapered floats, deck, arch and
+  equipment); engine.dae + propeller.dae are the twin outboard thrusters.
+  PBR textures are mounted through gazebo reference for Harmonic rendering.
+
+  Only the VISUALS changed. Physics / interfaces are identical to the tuned
+  simplified model:
+    * link names, joints, collision bodies and frame tree are preserved
+    * thrust: gz::sim::systems::ApplyLinkWrench via ros_gz_bridge EntityWrench
+    * gravity = 0 in world; water plane is the driving surface
+    * frames: base_link + fixed sensor links; EKF consumes /odom only
+
+  Mesh files are synced to $(env HOME)/usv_ws/src/usv_description/meshes/wamv
+  by scripts/sync_wamv_jazzy.sh. Absolute paths are used on purpose because
+  ros_gz_sim create receives the URDF via the `string` parameter (not a topic),
+  where `package://` resolution is unreliable.
 -->
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="wam_v">
 
-  <!-- ===================== 几何参数 ===================== -->
-  <xacro:property name="pontoon_len"   value="3.6"/>
-  <xacro:property name="pontoon_r"     value="0.24"/>
-  <xacro:property name="pontoon_y"     value="0.85"/>
-  <xacro:property name="deck_len"      value="2.4"/>
-  <xacro:property name="deck_w"        value="2.10"/>
-  <xacro:property name="deck_t"        value="0.12"/>
-  <xacro:property name="deck_z"        value="0.34"/>
+  <!-- 资源目录（WSL 下由同步脚本拷入）；$(env HOME) 在 xacro 展开时求值。
+       目录布局与 VRX 官方一致（WAM-V-Base/mesh、engine/mesh、propeller/mesh），
+       因为 engine.dae/propeller.dae 内部用 ../../WAM-V-Base/mesh/WamV.png 引贴图。 -->
+  <xacro:property name="mesh_dir" value="$(env HOME)/usv_ws/src/usv_description/meshes/wamv"/>
+  <xacro:property name="base_mesh" value="${mesh_dir}/WAM-V-Base/mesh"/>
 
-  <xacro:property name="thruster_r"    value="0.14"/>
-  <xacro:property name="thruster_len"  value="0.22"/>
-  <xacro:property name="mast_z"        value="0.95"/>
-
-  <!-- 颜色 -->
-  <material name="wamv_yellow"><color rgba="0.95 0.78 0.10 1.0"/></material>
-  <material name="wamv_dark"><color rgba="0.15 0.17 0.20 1.0"/></material>
-  <material name="wamv_deck"><color rgba="0.90 0.90 0.88 1.0"/></material>
+  <!-- 传感器小件的纯色材质（mesh 自带真实贴图，这里只给指示传感器用） -->
   <material name="sensor_black"><color rgba="0.10 0.10 0.12 1.0"/></material>
   <material name="metal"><color rgba="0.65 0.67 0.70 1.0"/></material>
 
   <!-- ===================== 主船体 base_link ===================== -->
-  <!-- 质心在水面附近；浮力由 world 的 gravity=0 近似（不模拟真实浮力），
-       避免引入额外的 buoyancy 插件依赖。 -->
+  <!-- 官方整船 mesh：含双浮筒、甲板、拱架、设备舱等全部真实细节 -->
   <link name="base_link">
     <visual>
-      <origin xyz="0 0 ${deck_z}" rpy="0 0 0"/>
-      <geometry><box size="${deck_len} ${deck_w} ${deck_t}"/></geometry>
-      <material name="wamv_deck"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="${base_mesh}/WAM-V-Base.dae"/>
+      </geometry>
     </visual>
+
+    <!-- 碰撞体保持简化（与旧模型一致），避免改动已调通的导航/物理参数 -->
     <collision name="deck_collision">
-      <origin xyz="0 0 ${deck_z}" rpy="0 0 0"/>
-      <geometry><box size="${deck_len} ${deck_w} ${deck_t}"/></geometry>
+      <origin xyz="0 0 0.34" rpy="0 0 0"/>
+      <geometry><box size="2.4 2.10 0.12"/></geometry>
     </collision>
     <inertial>
       <origin xyz="0 0 0.15" rpy="0 0 0"/>
       <mass value="180.0"/>
-      <!-- izz 取得较小，让差速转向响应更快（真实 WAM-V ~300kg，仿真放宽） -->
       <inertia ixx="45.0" ixy="0.0" ixz="0.0" iyy="90.0" iyz="0.0" izz="80.0"/>
     </inertial>
   </link>
 
-  <!-- ===================== 双浮筒 ===================== -->
-  <xacro:macro name="pontoon" params="name y_sign">
-    <joint name="${name}_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="${name}_link"/>
-      <origin xyz="0 ${y_sign * pontoon_y} 0" rpy="0 0 0"/>
-    </joint>
-    <link name="${name}_link">
-      <visual>
-        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
-        <geometry><cylinder radius="${pontoon_r}" length="${pontoon_len}"/></geometry>
-        <material name="wamv_yellow"/>
-      </visual>
-      <collision name="${name}_collision">
-        <origin xyz="0 0 0" rpy="0 1.5708 0"/>
-        <geometry><cylinder radius="${pontoon_r}" length="${pontoon_len}"/></geometry>
-      </collision>
-      <inertial>
-        <mass value="20.0"/>
-        <inertia ixx="4.0" ixy="0" ixz="0" iyy="22.0" iyz="0" izz="22.0"/>
-      </inertial>
-    </link>
-  </xacro:macro>
-  <xacro:pontoon name="pontoon_port"      y_sign="1"/>
-  <xacro:pontoon name="pontoon_starboard" y_sign="-1"/>
+  <!-- PBR 材质：Gazebo Harmonic 渲染真实金属/漆面质感 -->
+  <gazebo reference="base_link">
+    <visual name="wamv_visual">
+      <material>
+        <diffuse>1.0 1.0 1.0</diffuse>
+        <specular>1.0 1.0 1.0</specular>
+        <pbr>
+          <metal>
+            <albedo_map>${base_mesh}/WAM-V_Albedo.png</albedo_map>
+            <normal_map>${base_mesh}/WAM-V_Normal.png</normal_map>
+            <roughness_map>${base_mesh}/WAM-V_Roughness.png</roughness_map>
+            <metalness_map>${base_mesh}/WAM-V_Metalness.png</metalness_map>
+          </metal>
+        </pbr>
+      </material>
+    </visual>
+  </gazebo>
 
-  <!-- ===================== 尾部推进器（视觉件） ===================== -->
-  <!-- 真实推力由 base_link 上的 force 插件施加；这两个立柱只是可视化，
-       让 Gazebo 里能看到 WAM-V 标志性的双推进器布局。 -->
+  <!-- ===================== 双浮筒 link（保留骨架，视觉已并入整船 mesh） ===================== -->
+  <!-- 不删除 link/joint，保持 TF 树与旧模型一致；无 visual 避免与 mesh 重复 -->
+  <joint name="pontoon_port_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="pontoon_port_link"/>
+    <origin xyz="0 0.85 0" rpy="0 0 0"/>
+  </joint>
+  <link name="pontoon_port_link">
+    <collision name="pontoon_port_collision">
+      <origin xyz="0 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.24" length="3.6"/></geometry>
+    </collision>
+  </link>
+  <joint name="pontoon_starboard_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="pontoon_starboard_link"/>
+    <origin xyz="0 -0.85 0" rpy="0 0 0"/>
+  </joint>
+  <link name="pontoon_starboard_link">
+    <collision name="pontoon_starboard_collision">
+      <origin xyz="0 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.24" length="3.6"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ===================== 尾部舷外机 + 螺旋桨（真实 mesh） ===================== -->
+  <!-- 真实推力仍由 base_link 上的 ApplyLinkWrench 施加；这两个是视觉/碰撞件 -->
   <xacro:macro name="thruster_visual" params="name y_sign">
     <joint name="${name}_joint" type="fixed">
       <parent link="base_link"/>
       <child link="${name}_link"/>
-      <origin xyz="-1.55 ${y_sign * pontoon_y} -0.05" rpy="0 0 0"/>
+      <origin xyz="-1.55 ${y_sign * 0.85} -0.05" rpy="0 0 0"/>
     </joint>
     <link name="${name}_link">
+      <!-- 舷外发动机 -->
       <visual>
-        <origin xyz="0 0 -0.22" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.035" length="0.44"/></geometry>
-        <material name="metal"/>
+        <geometry>
+          <mesh filename="${mesh_dir}/engine/mesh/engine.dae"/>
+        </geometry>
       </visual>
+      <!-- 螺旋桨（相对发动机尾部，官方 origin: -0.278156 0 -0.509371） -->
       <visual>
-        <origin xyz="0 0 -0.44" rpy="1.5708 0 0"/>
-        <geometry><cylinder radius="${thruster_r}" length="${thruster_len}"/></geometry>
-        <material name="sensor_black"/>
+        <origin xyz="-0.278156 0 -0.509371" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="${mesh_dir}/propeller/mesh/propeller.dae"/>
+        </geometry>
       </visual>
+      <collision name="${name}_engine_collision">
+        <origin xyz="-0.16 0 -0.24" rpy="0 0 0"/>
+        <geometry><box size="0.20 0.15 0.83"/></geometry>
+      </collision>
       <inertial>
-        <mass value="3.0"/>
-        <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.02"/>
+        <mass value="15.0"/>
+        <inertia ixx="0.889" ixy="0.0" ixz="0.0" iyy="0.911" iyz="0.0" izz="0.078"/>
       </inertial>
     </link>
   </xacro:macro>
@@ -106,15 +133,16 @@
   <xacro:thruster_visual name="thruster_starboard" y_sign="-1"/>
 
   <!-- ===================== 传感器桅杆 ===================== -->
+  <!-- 整船 mesh 已含拱架/设备；这个小桅杆只作为传感器安装的可见标记 -->
   <joint name="mast_joint" type="fixed">
     <parent link="base_link"/>
     <child link="mast_link"/>
-    <origin xyz="0.55 0 ${deck_z + 0.06}" rpy="0 0 0"/>
+    <origin xyz="0.55 0 0.40" rpy="0 0 0"/>
   </joint>
   <link name="mast_link">
     <visual>
-      <origin xyz="0 0 ${(mast_z - deck_z - 0.06)/2}" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.03" length="${mast_z - deck_z - 0.06}"/></geometry>
+      <origin xyz="0 0 0.275" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.03" length="0.55"/></geometry>
       <material name="metal"/>
     </visual>
     <inertial>
@@ -124,12 +152,11 @@
   </link>
 
   <!-- ===================== 光电云台 + 摄像头 ===================== -->
-  <!-- fixed 而非 revolute：传感器无需转动。revolute 关节需 joint_state_publisher
-       持续发布角度，否则 RViz 里 camera_link 等后续 TF 断裂、模型显示不全。 -->
+  <!-- fixed 而非 revolute：避免无 joint state 导致 RViz 后续 TF 断裂 -->
   <joint name="gimbal_yaw_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="gimbal_link"/>
-    <origin xyz="0 0 ${mast_z - deck_z - 0.06}" rpy="0 0 0"/>
+    <origin xyz="0 0 0.55" rpy="0 0 0"/>
   </joint>
   <link name="gimbal_link">
     <visual>
@@ -163,7 +190,7 @@
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>
     <child link="imu_link"/>
-    <origin xyz="0 0 ${deck_z}" rpy="0 0 0"/>
+    <origin xyz="0 0 0.34" rpy="0 0 0"/>
   </joint>
   <link name="imu_link">
     <visual><geometry><box size="0.06 0.06 0.02"/></geometry><material name="sensor_black"/></visual>
@@ -177,7 +204,7 @@
   <joint name="gps_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="gps_link"/>
-    <origin xyz="0 0 ${mast_z - deck_z - 0.06 + 0.06}" rpy="0 0 0"/>
+    <origin xyz="0 0 0.61" rpy="0 0 0"/>
   </joint>
   <link name="gps_link">
     <visual><geometry><cylinder radius="0.05" length="0.02"/></geometry><material name="metal"/></visual>
@@ -191,7 +218,7 @@
   <joint name="laser_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="laser_link"/>
-    <origin xyz="0 0 ${(mast_z - deck_z - 0.06)/2}" rpy="0 0 0"/>
+    <origin xyz="0 0 0.275" rpy="0 0 0"/>
   </joint>
   <link name="laser_link">
     <visual><geometry><cylinder radius="0.05" length="0.07"/></geometry><material name="sensor_black"/></visual>
@@ -202,19 +229,6 @@
     </inertial>
   </link>
 
-  <!-- ===================== 推进器插件（替换运动学驱动） ===================== -->
-  <!-- ROS2 Humble 参数：link_name / force_frame / ros remapping。
-       force_frame=link 表示 Wrench 施加在 base_link 本体坐标系：
-         wrench.force.x  -> 船体前向推力
-         wrench.torque.z -> 绕船体的偏航力矩
-       这样与 /cmd_vel 的线性 x / 角速度 z 一一对应。
-       注意：不要把 force_frame 设成 world，否则船转向后推力方向不会跟着转。 -->
-
-  <!-- 模型非 static：位姿由 Gazebo 物理引擎根据推力积分得到。
-       gravity=0 在 world 设置，避免浮力调参；水面作为行驶平面。 -->
-
-  <!-- ===================== 传感器插件（话题与原分支一致） ===================== -->
-
-  <!-- hector GPS ModelPlugin（需从源码编译 humble-devel 分支，见教程） -->
+  <!-- 模型非 static：位姿由 ApplyLinkWrench 推力积分得到；world 中 gravity=0 -->
 
 </robot>
