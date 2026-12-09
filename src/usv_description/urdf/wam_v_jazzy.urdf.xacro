@@ -15,17 +15,22 @@
     * frames: base_link + fixed sensor links; EKF consumes /odom only
 
   Mesh files are synced to $(env HOME)/usv_ws/src/usv_description/meshes/wamv
-  by scripts/sync_wamv_jazzy.sh. Absolute paths are used on purpose because
+  by scripts/sync_wamv_jazzy.sh. Paths use the file:// scheme on purpose:
   ros_gz_sim create receives the URDF via the `string` parameter (not a topic),
-  where `package://` resolution is unreliable.
+  where `package://` resolution is unreliable; and RViz's resource_retriever
+  resolves file:// reliably while a bare /home/... path can make assimp report
+  "Unable to open file" even though the file exists with correct permissions.
 -->
 
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="wam_v">
 
   <!-- 资源目录（WSL 下由同步脚本拷入）；$(env HOME) 在 xacro 展开时求值。
+       file:// + $(env HOME) 展开为 file:///home/<user>/...，Gazebo Harmonic 与
+       RViz 的 resource_retriever 都能稳定解析；裸绝对路径在 RViz 里会报
+       "Unable to open file"（文件本身其实完好，md5 校验一致）。
        目录布局与 VRX 官方一致（WAM-V-Base/mesh、engine/mesh、propeller/mesh），
        因为 engine.dae/propeller.dae 内部用 ../../WAM-V-Base/mesh/WamV.png 引贴图。 -->
-  <xacro:property name="mesh_dir" value="$(env HOME)/usv_ws/src/usv_description/meshes/wamv"/>
+  <xacro:property name="mesh_dir" value="file://$(env HOME)/usv_ws/src/usv_description/meshes/wamv"/>
   <xacro:property name="base_mesh" value="${mesh_dir}/WAM-V-Base/mesh"/>
 
   <!-- 传感器小件的纯色材质（mesh 自带真实贴图，这里只给指示传感器用） -->
