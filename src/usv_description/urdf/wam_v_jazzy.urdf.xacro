@@ -75,6 +75,24 @@
         </pbr>
       </material>
     </visual>
+
+    <!-- Ground-truth pose publisher. Attached at LINK scope (URDF->SDF
+         conversion reliably preserves link-level plugins, unlike a model-level
+         <gazebo> block). The <topic> tag forces the exact scoped topic that
+         ros_gz_bridge subscribes to, so there is no ambiguity about the
+         generated name. publish_model_pose emits the wam_v MODEL pose, which
+         the thrust controller needs to compute /odom. -->
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_sensor_pose>false</publish_sensor_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <static_publisher>false</static_publisher>
+      <topic>/world/ocean_wamv/model/wam_v/pose</topic>
+    </plugin>
   </gazebo>
 
   <!-- ===================== 双浮筒 link（保留骨架，视觉已并入整船 mesh） ===================== -->
@@ -102,26 +120,29 @@
     </collision>
   </link>
 
-  <!-- ===================== 尾部舷外机 + 螺旋桨（真实 mesh） ===================== -->
-  <!-- 真实推力仍由 base_link 上的 ApplyLinkWrench 施加；这两个是视觉/碰撞件 -->
+  <!-- ===================== 尾部舷外机 + 螺旋桨（真实 mesh, VRX 官方布局） ===================== -->
+  <!-- 真实推力由运动学积分驱动（见 wamv_jazzy_thrust_controller.py）；这两个是视觉/碰撞件。
+       装点与螺旋桨相对偏移严格采用 VRX / asv_wave_sim 官方 WAM-V:
+         engine pose (rel. base_link): (-2.374, +/-1.027, 0.318)
+         propeller pose (rel. engine): (-0.278156, 0, -0.509371)
+         propeller joint: continuous, axis = X (forward thrust), damping 0.01
+       螺旋桨拆成独立 link + continuous joint，由驱动脚本经已验证的
+       /world/ocean_wamv/set_pose 服务按 cmd_vel 转速驱动旋转。 -->
   <xacro:macro name="thruster_visual" params="name y_sign">
-    <joint name="${name}_joint" type="fixed">
+    <!-- 舷外机：绕 Z 轴的 continuous joint（舵角 joint），官方装点。
+         驱动脚本按 /cmd_vel 算出舵角并经 set_pose 设置本 link 的世界姿态，
+         两个舷外机同向偏转，视觉上呈现真实的打舵转向。 -->
+    <joint name="${name}_joint" type="continuous">
       <parent link="base_link"/>
       <child link="${name}_link"/>
-      <origin xyz="-1.55 ${y_sign * 0.85} -0.05" rpy="0 0 0"/>
+      <origin xyz="-2.374 ${y_sign * 1.027} 0.318" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <dynamics damping="0.5"/>
     </joint>
     <link name="${name}_link">
-      <!-- 舷外发动机 -->
       <visual>
         <geometry>
           <mesh filename="${mesh_dir}/engine/mesh/engine.dae"/>
-        </geometry>
-      </visual>
-      <!-- 螺旋桨（相对发动机尾部，官方 origin: -0.278156 0 -0.509371） -->
-      <visual>
-        <origin xyz="-0.278156 0 -0.509371" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="${mesh_dir}/propeller/mesh/propeller.dae"/>
         </geometry>
       </visual>
       <collision name="${name}_engine_collision">
@@ -133,21 +154,49 @@
         <inertia ixx="0.889" ixy="0.0" ixz="0.0" iyy="0.911" iyz="0.0" izz="0.078"/>
       </inertial>
     </link>
+
+    <!-- 螺旋桨：独立 link + continuous joint（绕 X 轴），可由 set_pose 驱动旋转 -->
+    <joint name="${name}_propeller_joint" type="continuous">
+      <parent link="${name}_link"/>
+      <child link="${name}_propeller_link"/>
+      <origin xyz="-0.278156 0 -0.509371" rpy="0 0 0"/>
+      <axis xyz="1 0 0"/>
+      <dynamics damping="0.01"/>
+    </joint>
+    <link name="${name}_propeller_link">
+      <visual>
+        <geometry>
+          <mesh filename="${mesh_dir}/propeller/mesh/propeller.dae"/>
+        </geometry>
+      </visual>
+      <collision name="${name}_propeller_collision">
+        <geometry><cylinder radius="0.24" length="0.08"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="0.5"/>
+        <inertia ixx="0.001" ixy="0.0" ixz="0.0" iyy="0.001" iyz="0.0" izz="0.001"/>
+      </inertial>
+    </link>
   </xacro:macro>
   <xacro:thruster_visual name="thruster_port"      y_sign="1"/>
   <xacro:thruster_visual name="thruster_starboard" y_sign="-1"/>
 
-  <!-- ===================== 传感器桅杆 ===================== -->
-  <!-- 整船 mesh 已含拱架/设备；这个小桅杆只作为传感器安装的可见标记 -->
+  <!-- ===================== 传感器桅杆（装在 VRX 拱架顶板上） ===================== -->
+  <!-- WAM-V-Base.dae 自带拱架，顶板 top_base 在 base_link 系 z≈1.25
+       （VRX 官方 wamv_base.urdf.xacro 的 top_base collision: xyz=0 0 1.25,
+       box=1.85x1x0.1 → 板面 z≈1.30, x∈[-0.93,0.93], y∈[-0.5,0.5]）。
+       桅杆必须立在顶板上，绝不能放在 (0.55, 0, 0.40)——那是双浮筒之间的
+       空档，会让整根杆和传感器悬在平板下方的空气里（旧版显示异常的根因）。 -->
   <joint name="mast_joint" type="fixed">
     <parent link="base_link"/>
     <child link="mast_link"/>
-    <origin xyz="0.55 0 0.40" rpy="0 0 0"/>
+    <origin xyz="0 0 1.30" rpy="0 0 0"/>
   </joint>
   <link name="mast_link">
+    <!-- 杆身从顶板 z=1.30 向上到 z=1.95，传感器分层装在杆上 -->
     <visual>
-      <origin xyz="0 0 0.275" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.03" length="0.55"/></geometry>
+      <origin xyz="0 0 0.325" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.03" length="0.65"/></geometry>
       <material name="metal"/>
     </visual>
     <inertial>
@@ -161,7 +210,7 @@
   <joint name="gimbal_yaw_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="gimbal_link"/>
-    <origin xyz="0 0 0.55" rpy="0 0 0"/>
+    <origin xyz="0 0 0.12" rpy="0 0 0"/>
   </joint>
   <link name="gimbal_link">
     <visual>
@@ -195,7 +244,8 @@
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>
     <child link="imu_link"/>
-    <origin xyz="0 0 0.34" rpy="0 0 0"/>
+    <!-- 移到拱架顶板上（原 (0,0,0.34) 在双浮筒空档里，视觉上像悬空黑块） -->
+    <origin xyz="0.55 0 1.31" rpy="0 0 0"/>
   </joint>
   <link name="imu_link">
     <visual><geometry><box size="0.06 0.06 0.02"/></geometry><material name="sensor_black"/></visual>
@@ -209,7 +259,7 @@
   <joint name="gps_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="gps_link"/>
-    <origin xyz="0 0 0.61" rpy="0 0 0"/>
+    <origin xyz="0 0 0.60" rpy="0 0 0"/>
   </joint>
   <link name="gps_link">
     <visual><geometry><cylinder radius="0.05" length="0.02"/></geometry><material name="metal"/></visual>
@@ -223,7 +273,7 @@
   <joint name="laser_joint" type="fixed">
     <parent link="mast_link"/>
     <child link="laser_link"/>
-    <origin xyz="0 0 0.275" rpy="0 0 0"/>
+    <origin xyz="0 0 0.35" rpy="0 0 0"/>
   </joint>
   <link name="laser_link">
     <visual><geometry><cylinder radius="0.05" length="0.07"/></geometry><material name="sensor_black"/></visual>
@@ -235,5 +285,7 @@
   </link>
 
   <!-- 模型非 static：位姿由 ApplyLinkWrench 推力积分得到；world 中 gravity=0 -->
+  <!-- PosePublisher is attached at base_link scope above (with an explicit
+       <topic> tag), because URDF->SDF conversion drops model-level plugins. -->
 
 </robot>

@@ -1,6 +1,15 @@
 # ros_gz_bridge config for the WAM-V Jazzy / Gazebo Harmonic stack.
 # Load with:  ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:=<this file>
 
+# Gazebo -> ROS: simulation clock. REQUIRED because every node runs with
+# use_sim_time=true; without /clock all timers stall, the thrust controller
+# never publishes /odom, the EKF never emits odom->base_link, and Nav2 reports
+# "Invalid frame ID odom / Timed out waiting for transform base_link->odom".
+- topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS
+
 # ROS -> Gazebo: persistent wrench applied to the WAM-V (real thrust).
 - topic_name: "/world/ocean_wamv/wrench/persistent"
   ros_type_name: "ros_gz_interfaces/msg/EntityWrench"

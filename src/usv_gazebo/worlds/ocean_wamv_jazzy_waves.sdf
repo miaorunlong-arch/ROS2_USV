@@ -36,6 +36,11 @@
     <!-- Real thrust: ROS -> EntityWrench -> persistent force on the WAM-V -->
     <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
 
+    <!-- NOTE: PosePublisher must be attached to the wam_v MODEL (see the
+         model-level <gazebo><plugin> block in wam_v_jazzy.urdf.xacro), NOT
+         here at world scope. At world scope it publishes /world/ocean_wamv/pose
+         with every entity mixed in, which the bridge does not subscribe to. -->
+
     <!-- No grid: the animated ocean surface replaces the debug grid -->
     <scene>
       <grid>false</grid>

@@ -110,6 +110,13 @@ cp "$BASE/src/usv_description/rviz/usv_view_wamv_jazzy.rviz" "$SRC/usv_descripti
 cp "$BASE/src/usv_gazebo/scripts/"*.py "$SRC/usv_gazebo/scripts/"
 cp "$BASE/src/usv_navigation/scripts/"*.py "$SRC/usv_navigation/scripts/"
 cp "$BASE/scripts/validate_wamv_mission.sh" "$HOME/validate_wamv_mission.sh"
+
+# 防呆：Windows 端编辑器可能把 .py/.sh 写成 CRLF，拷进 WSL 后 shebang 变成
+# "#!/usr/bin/env python3\r"，ros2 run 会报 "/usr/bin/env: 'python3\r': No such
+# file or directory"。统一去掉行尾 CR，避免这类启动失败。
+find "$SRC" -type f \( -name '*.py' -o -name '*.sh' \) -exec sed -i 's/\r$//' {} +
+sed -i 's/\r$//' "$HOME/validate_wamv_mission.sh" 2>/dev/null || true
+
 chmod +x "$SRC/usv_gazebo/scripts/"*.py \
          "$SRC/usv_navigation/scripts/"*.py \
          "$SRC/usv_gazebo/launch/wamv_jazzy_spawn.launch.py" \
@@ -158,7 +165,7 @@ for m in \
   if [ -s "$MESH_DIR/$m" ]; then
     echo "    OK  $m ($(wc -c < "$MESH_DIR/$m") bytes)"
   else
-    echo "    [缺] $m -> 可重跑本脚本从 jsdelivr 下载，或检查网络"
+    echo "    [缺] $m -> 重新运行同步脚本，确认 Windows 端 meshes/wamv 目录已拷入"
   fi
 done
 echo "-- xacro 展开（含 $(env HOME) 绝对路径，mesh 引用应指向上面的目录）--"

@@ -22,7 +22,12 @@ ekf_local_node:
     base_link_frame: base_link
     world_frame: odom
     map_frame: map
-    publish_tf: true            # 发布 odom -> base_link
+    # odom->base_link is now broadcast by wamv_jazzy_thrust_controller.py in the
+    # same node that integrates /cmd_vel into /odom. This EKF proved unreliable
+    # under load (Failed to meet update rate), leaving Nav2 with no TF. Keep the
+    # filter and /odometry/local output, but disable its TF publish to avoid a
+    # duplicate odom->base_link publisher.
+    publish_tf: false           # TF odom->base_link comes from the thrust driver
     publish_acceleration: false
     print_diagnostics: false
 

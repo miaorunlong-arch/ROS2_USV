@@ -47,6 +47,7 @@ from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 
@@ -78,6 +79,13 @@ def _bt(path):
 class ThroughPosesClient(Node):
     def __init__(self):
         super().__init__('usv_through_poses_client')
+
+        # CRITICAL: Nav2/Gazebo run on /clock (sim time). Without this the goal
+        # poses get a wall-clock timestamp (~1.8e9 s) that Nav2 cannot match to
+        # any TF transform, so it silently treats every goal as the robot's
+        # current pose (0,0): distance=0 and all waypoints "reach" instantly
+        # while the boat never moves. Force sim time so stamps share the TF clock.
+        self.set_parameters([Parameter('use_sim_time', Parameter.Type.BOOL, True)])
 
         # 先初始化全部状态，再创建订阅/定时器/TF 监听。
         # TransformListener(spin_thread=True) 会立刻起一个线程 spin 本节点，
